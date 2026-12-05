@@ -51,13 +51,11 @@ func init() {
 	world.RegisterBlock(Diamond{})
 	world.RegisterBlock(Diorite{Polished: true})
 	world.RegisterBlock(Diorite{})
-	world.RegisterBlock(Dispenser{})
 	world.RegisterBlock(DirtPath{})
 	world.RegisterBlock(Dirt{Coarse: true})
 	world.RegisterBlock(Dirt{})
 	world.RegisterBlock(DragonEgg{})
 	world.RegisterBlock(DriedKelp{})
-	world.RegisterBlock(Dropper{})
 	world.RegisterBlock(Dripstone{})
 	world.RegisterBlock(Emerald{})
 	world.RegisterBlock(EnchantingTable{})
@@ -128,7 +126,6 @@ func init() {
 	world.RegisterBlock(ReinforcedDeepslate{})
 	world.RegisterBlock(ResinBricks{Chiseled: true})
 	world.RegisterBlock(ResinBricks{})
-	world.RegisterBlock(Piston{})
 	world.RegisterBlock(Resin{})
 	world.RegisterBlock(Sand{Red: true})
 	world.RegisterBlock(Sand{})
@@ -144,12 +141,6 @@ func init() {
 		world.RegisterBlock(b)
 	}
 	for _, b := range allTurtleEggs() {
-		world.RegisterBlock(b)
-	}
-	for _, b := range allRepeaters() {
-		world.RegisterBlock(b)
-	}
-	for _, b := range allComparators() {
 		world.RegisterBlock(b)
 	}
 	world.RegisterBlock(SoulSand{})
@@ -302,6 +293,12 @@ func init() {
 	registerAll(allCopperLanterns())
 	registerAll(allCopperTorches())
 	registerAll(allCopperTrapdoors())
+	registerAll(allRepeaters())
+	registerAll(allComparators())
+	registerAll(allPistons())
+	registerAll(allObservers())
+	registerAll(allDispensers())
+	registerAll(allDroppers())
 }
 
 func init() {
@@ -402,6 +399,13 @@ func init() {
 	world.RegisterItem(Lapis{})
 	world.RegisterItem(Lectern{})
 	world.RegisterItem(Lever{})
+	world.RegisterItem(Repeater{})
+	world.RegisterItem(Comparator{})
+	world.RegisterItem(Piston{})
+	world.RegisterItem(Piston{Sticky: true})
+	world.RegisterItem(Observer{})
+	world.RegisterItem(Dispenser{})
+	world.RegisterItem(Dropper{})
 	world.RegisterItem(LilyPad{})
 	world.RegisterItem(Magma{})
 	world.RegisterItem(LitPumpkin{})

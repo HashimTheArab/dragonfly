@@ -170,18 +170,24 @@ var unknownFace = cube.Face(len(cube.Faces()))
 // unknownDirection is a direction that is used for certain block items. This should not be exposed in the API.
 var unknownDirection = cube.Direction(len(cube.Directions()))
 
+// calculateFace returns the face of a block placed at placePos that points at
+// the user, as the game picks it for blocks such as dispensers, pistons and
+// barrels. A user within two blocks horizontally whose feet are above the
+// block, or whose head is below it, gets up or down. Anyone else gets the
+// horizontal side they look at.
 func calculateFace(user item.User, placePos cube.Pos) cube.Face {
-	userPos := user.Position()
-	pos := cube.PosFromVec3(userPos)
+	feet := user.Position()
+	pos := cube.PosFromVec3(feet)
 	if abs(pos[0]-placePos[0]) < 2 && abs(pos[2]-placePos[2]) < 2 {
-		y := userPos[1]
-		if eyed, ok := user.(interface{ EyeHeight() float64 }); ok {
-			y += eyed.EyeHeight()
-		}
-
-		if y-float64(placePos[1]) > 2.0 {
+		if float64(placePos[1]) < feet[1] {
 			return cube.FaceUp
-		} else if float64(placePos[1])-y > 0.0 {
+		}
+		eyeHeight := 1.62
+		if eyed, ok := user.(interface{ EyeHeight() float64 }); ok {
+			eyeHeight = eyed.EyeHeight()
+		}
+		// The top of a standing player's box is 0.18 above their eyes.
+		if feet[1]+eyeHeight+0.18 < float64(placePos[1]) {
 			return cube.FaceDown
 		}
 	}
