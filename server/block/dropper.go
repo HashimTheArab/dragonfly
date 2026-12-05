@@ -22,11 +22,9 @@ type Dropper struct {
 	data map[string]any
 }
 
-// BreakInfo drops the items saved in the block actor data as well.
-func (d Dropper) BreakInfo() BreakInfo {
-	return newBreakInfo(3.5, pickaxeHarvestable, pickaxeEffective, oneOf(Dropper{})).withBreakHandler(func(pos cube.Pos, tx *world.Tx, _ item.User) {
-		dropSavedItems(tx, d.data, pos)
-	})
+// BreakInfo ...
+func (Dropper) BreakInfo() BreakInfo {
+	return newBreakInfo(3.5, pickaxeHarvestable, pickaxeEffective, oneOf(Dropper{}))
 }
 
 // UseOnBlock places the dropper facing the user.

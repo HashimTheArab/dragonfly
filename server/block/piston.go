@@ -12,7 +12,6 @@ import (
 // Piston is a piston or sticky piston. It is placed as in the game, but it
 // does not push blocks. Its block actor data is kept as it was read.
 type Piston struct {
-	sourceWaterDisplacer
 	solid
 	transparent
 
@@ -37,11 +36,6 @@ func (p Piston) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *world
 	}
 	place(tx, pos, Piston{Facing: calculateFace(user, pos), Sticky: p.Sticky}, user, ctx)
 	return placed(ctx)
-}
-
-// SideClosed ...
-func (Piston) SideClosed(cube.Pos, cube.Pos, *world.Tx) bool {
-	return false
 }
 
 // EncodeBlock ...

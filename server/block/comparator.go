@@ -10,11 +10,10 @@ import (
 	"github.com/go-gl/mathgl/mgl64"
 )
 
-// Comparator is a redstone comparator. It is placed and configured as in the
-// game, but it does not carry a redstone signal. Its block actor data is kept
-// as it was read.
+// Comparator is a redstone comparator. It is placed as in the game, but it
+// does not carry a redstone signal. Its block actor data is kept as it was
+// read.
 type Comparator struct {
-	flowingWaterDisplacer
 	transparent
 
 	// Facing is the side the main signal enters from, which faces the player
@@ -26,19 +25,6 @@ type Comparator struct {
 	Subtract bool
 
 	data map[string]any
-}
-
-// SideClosed ...
-func (Comparator) SideClosed(cube.Pos, cube.Pos, *world.Tx) bool {
-	return false
-}
-
-// NeighbourUpdateTick breaks the comparator when the block below no longer
-// holds it up.
-func (c Comparator) NeighbourUpdateTick(pos, _ cube.Pos, tx *world.Tx) {
-	if !diodeSupported(tx, pos) {
-		breakBlock(c, pos, tx)
-	}
 }
 
 // Model ...
@@ -60,10 +46,9 @@ func (c Comparator) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *w
 	return placed(ctx)
 }
 
-// Activate switches the comparator between compare and subtract mode.
-func (c Comparator) Activate(pos cube.Pos, _ cube.Face, tx *world.Tx, _ item.User, _ *item.UseContext) bool {
-	c.Subtract = !c.Subtract
-	tx.SetBlock(pos, c, nil)
+// Activate takes the click, as the game does to change the comparator's
+// setting, so nothing is placed against it.
+func (Comparator) Activate(cube.Pos, cube.Face, *world.Tx, item.User, *item.UseContext) bool {
 	return true
 }
 

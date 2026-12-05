@@ -8,10 +8,9 @@ import (
 	"github.com/go-gl/mathgl/mgl64"
 )
 
-// Repeater is a redstone repeater. It is placed and configured as in the
-// game, but it does not carry a redstone signal.
+// Repeater is a redstone repeater. It is placed as in the game, but it does
+// not carry a redstone signal.
 type Repeater struct {
-	flowingWaterDisplacer
 	transparent
 
 	// Facing is the side the signal enters from, which faces the player who
@@ -20,19 +19,6 @@ type Repeater struct {
 	// Delay is the encoded delay, from zero to three.
 	Delay   int
 	Powered bool
-}
-
-// SideClosed ...
-func (Repeater) SideClosed(cube.Pos, cube.Pos, *world.Tx) bool {
-	return false
-}
-
-// NeighbourUpdateTick breaks the repeater when the block below no longer
-// holds it up.
-func (r Repeater) NeighbourUpdateTick(pos, _ cube.Pos, tx *world.Tx) {
-	if !diodeSupported(tx, pos) {
-		breakBlock(r, pos, tx)
-	}
 }
 
 // Model ...
@@ -54,10 +40,9 @@ func (r Repeater) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *wor
 	return placed(ctx)
 }
 
-// Activate moves the repeater to its next delay.
-func (r Repeater) Activate(pos cube.Pos, _ cube.Face, tx *world.Tx, _ item.User, _ *item.UseContext) bool {
-	r.Delay = (r.Delay + 1) % 4
-	tx.SetBlock(pos, r, nil)
+// Activate takes the click, as the game does to change the repeater's
+// setting, so nothing is placed against it.
+func (Repeater) Activate(cube.Pos, cube.Face, *world.Tx, item.User, *item.UseContext) bool {
 	return true
 }
 

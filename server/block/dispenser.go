@@ -4,7 +4,6 @@ import (
 	"maps"
 
 	"github.com/df-mc/dragonfly/server/block/cube"
-	"github.com/df-mc/dragonfly/server/internal/nbtconv"
 	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/world"
 	"github.com/go-gl/mathgl/mgl64"
@@ -23,11 +22,9 @@ type Dispenser struct {
 	data map[string]any
 }
 
-// BreakInfo drops the items saved in the block actor data as well.
-func (d Dispenser) BreakInfo() BreakInfo {
-	return newBreakInfo(3.5, pickaxeHarvestable, pickaxeEffective, oneOf(Dispenser{})).withBreakHandler(func(pos cube.Pos, tx *world.Tx, _ item.User) {
-		dropSavedItems(tx, d.data, pos)
-	})
+// BreakInfo ...
+func (Dispenser) BreakInfo() BreakInfo {
+	return newBreakInfo(3.5, pickaxeHarvestable, pickaxeEffective, oneOf(Dispenser{}))
 }
 
 // UseOnBlock places the dispenser facing the user.
@@ -87,16 +84,6 @@ func actorNBT(data map[string]any, id string) map[string]any {
 	}
 	m["id"] = id
 	return m
-}
-
-// dropSavedItems drops the items saved in a container's block actor data.
-func dropSavedItems(tx *world.Tx, data map[string]any, pos cube.Pos) {
-	for _, slot := range nbtconv.Slice(data, "Items") {
-		m, _ := slot.(map[string]any)
-		if it := item.ReadNBT(m, nil); !it.Empty() {
-			dropItem(tx, it, pos.Vec3Centre())
-		}
-	}
 }
 
 // allDispensers enumerates every dispenser state.
