@@ -27,10 +27,16 @@ type Custom struct {
 
 // MarshalJSON ...
 func (f Custom) MarshalJSON() ([]byte, error) {
+	return CustomJSON(f.title, f.Elements())
+}
+
+// CustomJSON encodes a custom form with the title and elements passed, for forms whose elements are only
+// known when they are sent.
+func CustomJSON(title string, elements []Element) ([]byte, error) {
 	return json.Marshal(map[string]any{
 		"type":    "custom_form",
-		"title":   f.title,
-		"content": f.Elements(),
+		"title":   title,
+		"content": elements,
 	})
 }
 
@@ -85,41 +91,52 @@ func (f Custom) SubmitJSON(b []byte, submitter Submitter, tx *world.Tx) error {
 		return nil
 	}
 
-	dec := json.NewDecoder(bytes.NewBuffer(b))
-	dec.UseNumber()
-
-	var data []any
-	if err := dec.Decode(&data); err != nil {
-		return fmt.Errorf("error decoding JSON data to slice: %w", err)
+	values, err := Values(f.Elements(), b)
+	if err != nil {
+		return err
 	}
-
 	v := reflect.New(reflect.TypeOf(f.submittable)).Elem()
 	v.Set(reflect.ValueOf(f.submittable))
-
 	for i := 0; i < v.NumField(); i++ {
-		fieldV := v.Field(i)
-		if !fieldV.CanSet() {
-			continue
+		if fieldV := v.Field(i); fieldV.CanSet() {
+			fieldV.Set(reflect.ValueOf(values[0]))
+			values = values[1:]
 		}
-		e := fieldV.Interface().(Element)
-		if len(data) == 0 {
-			return fmt.Errorf("form JSON data array does not have enough values")
-		}
-		if elementReadonly(e) {
-			data = data[1:]
-			continue
-		}
-		elem, err := f.parseValue(e, data[0])
-		if err != nil {
-			return fmt.Errorf("error parsing form response value: %w", err)
-		}
-		fieldV.Set(elem)
-		data = data[1:]
 	}
 
 	v.Interface().(Submittable).Submit(submitter, tx)
 
 	return nil
+}
+
+// Values decodes the response b to a custom form with the elements passed. It returns the elements with
+// the submitted values filled out, and read only elements as passed. Values after the last element are
+// ignored. An error is returned if b is not a JSON array, or if a value is missing or not valid for its
+// element.
+func Values(elements []Element, b []byte) ([]Element, error) {
+	dec := json.NewDecoder(bytes.NewBuffer(b))
+	dec.UseNumber()
+
+	var data []any
+	if err := dec.Decode(&data); err != nil {
+		return nil, fmt.Errorf("error decoding JSON data to slice: %w", err)
+	}
+	if len(data) < len(elements) {
+		return nil, fmt.Errorf("form JSON data array does not have enough values")
+	}
+	values := make([]Element, len(elements))
+	for i, e := range elements {
+		if elementReadonly(e) {
+			values[i] = e
+			continue
+		}
+		value, err := parseValue(e, data[i])
+		if err != nil {
+			return nil, fmt.Errorf("error parsing form response value: %w", err)
+		}
+		values[i] = value
+	}
+	return values, nil
 }
 
 // elementReadonly returns true if the element is read only.
@@ -132,63 +149,62 @@ func elementReadonly(e Element) bool {
 	}
 }
 
-// parseValue parses a value into the Element passed and returns it as a reflection Value. If the value is not
-// valid for the element, an error is returned.
-func (f Custom) parseValue(elem Element, s any) (reflect.Value, error) {
+// parseValue parses a value into the Element passed and returns it. If the value is not valid for the
+// element, an error is returned.
+func parseValue(elem Element, s any) (Element, error) {
 	var ok bool
-	var value reflect.Value
 
 	switch element := elem.(type) {
 	case Input:
 		element.value, ok = s.(string)
 		if !ok {
-			return value, fmt.Errorf("value %v is not allowed for input element", s)
+			return nil, fmt.Errorf("value %v is not allowed for input element", s)
 		}
 		if !utf8.ValidString(element.value) {
-			return value, fmt.Errorf("value %v is not valid UTF8", s)
+			return nil, fmt.Errorf("value %v is not valid UTF8", s)
 		}
-		value = reflect.ValueOf(element)
+		return element, nil
 	case Toggle:
 		element.value, ok = s.(bool)
 		if !ok {
-			return value, fmt.Errorf("value %v is not allowed for toggle element", s)
+			return nil, fmt.Errorf("value %v is not allowed for toggle element", s)
 		}
-		value = reflect.ValueOf(element)
+		return element, nil
 	case Slider:
 		v, ok := s.(json.Number)
 		f, err := v.Float64()
 		if !ok || err != nil {
-			return value, fmt.Errorf("value %v is not allowed for slider element", s)
+			return nil, fmt.Errorf("value %v is not allowed for slider element", s)
 		}
 		if f > element.Max || f < element.Min {
-			return value, fmt.Errorf("slider value %v is out of range %v-%v", f, element.Min, element.Max)
+			return nil, fmt.Errorf("slider value %v is out of range %v-%v", f, element.Min, element.Max)
 		}
 		element.value = f
-		value = reflect.ValueOf(element)
+		return element, nil
 	case Dropdown:
 		v, ok := s.(json.Number)
 		f, err := v.Int64()
 		if !ok || err != nil {
-			return value, fmt.Errorf("value %v is not allowed for dropdown element", s)
+			return nil, fmt.Errorf("value %v is not allowed for dropdown element", s)
 		}
 		if f < 0 || int(f) >= len(element.Options) {
-			return value, fmt.Errorf("dropdown value %v is out of range %v-%v", f, 0, len(element.Options)-1)
+			return nil, fmt.Errorf("dropdown value %v is out of range %v-%v", f, 0, len(element.Options)-1)
 		}
 		element.value = int(f)
-		value = reflect.ValueOf(element)
+		return element, nil
 	case StepSlider:
 		v, ok := s.(json.Number)
 		f, err := v.Int64()
 		if !ok || err != nil {
-			return value, fmt.Errorf("value %v is not allowed for dropdown element", s)
+			return nil, fmt.Errorf("value %v is not allowed for dropdown element", s)
 		}
 		if f < 0 || int(f) >= len(element.Options) {
-			return value, fmt.Errorf("dropdown value %v is out of range %v-%v", f, 0, len(element.Options)-1)
+			return nil, fmt.Errorf("dropdown value %v is out of range %v-%v", f, 0, len(element.Options)-1)
 		}
 		element.value = int(f)
-		value = reflect.ValueOf(element)
+		return element, nil
 	}
-	return value, nil
+	return nil, fmt.Errorf("element %T does not take a value", elem)
 }
 
 // verify verifies if the form is valid, checking if the fields all implement the Element interface. It panics
