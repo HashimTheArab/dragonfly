@@ -6,52 +6,103 @@ import (
 	"github.com/df-mc/dragonfly/server/world"
 )
 
-func TestValues(t *testing.T) {
-	elements := []Element{NewLabel("label"), NewToggle("toggle", false), NewInput("input", "", ""), NewDropdown("dropdown", []string{"a", "b"}, 0)}
+type testSubmittable struct {
+	Label   Label
+	Toggles []Toggle
+	Extra   []Element
+	Input   Input
+	got     chan testSubmittable
+}
+
+func (s testSubmittable) Submit(Submitter, *world.Tx) { s.got <- s }
+
+func (s testSubmittable) Close(Submitter, *world.Tx) { close(s.got) }
+
+func newTestForm() (Custom, chan testSubmittable) {
+	got := make(chan testSubmittable, 1)
+	return New(testSubmittable{
+		Label:   NewLabel("label"),
+		Toggles: []Toggle{NewToggle("a", false), NewToggle("b", true)},
+		Extra:   []Element{NewDropdown("dropdown", []string{"x", "y"}, 0), NewLabel("note")},
+		Input:   NewInput("input", "", ""),
+		got:     got,
+	}, "title"), got
+}
+
+func TestCustom_SubmitJSON(t *testing.T) {
 	for _, test := range []struct {
 		name     string
 		response string
 		ok       bool
 	}{
-		{name: "every value", response: `[null,true,"text",1]`, ok: true},
-		{name: "values after the last element", response: `[null,true,"text",1,false]`, ok: true},
-		{name: "missing value", response: `[null,true,"text"]`},
-		{name: "null toggle", response: `[null,null,"text",1]`},
-		{name: "dropdown out of range", response: `[null,true,"text",2]`},
+		{name: "every value", response: `[null,true,false,1,null,"text"]`, ok: true},
+		{name: "values after the last element", response: `[null,true,false,1,null,"text",false]`, ok: true},
+		{name: "missing value", response: `[null,true,false,1,null]`},
+		{name: "null toggle", response: `[null,null,false,1,null,"text"]`},
+		{name: "dropdown out of range", response: `[null,true,false,2,null,"text"]`},
 		{name: "not an array", response: `1`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			values, err := Values(elements, []byte(test.response))
+			f, got := newTestForm()
+			err := f.SubmitJSON([]byte(test.response), nil, nil)
 			if (err == nil) != test.ok {
-				t.Fatalf("Values(%s) error = %v, want ok %v", test.response, err, test.ok)
+				t.Fatalf("SubmitJSON(%s) error = %v, want ok %v", test.response, err, test.ok)
 			}
 			if !test.ok {
 				return
 			}
-			if values[0] != elements[0] || !values[1].(Toggle).Value() || values[2].(Input).Value() != "text" || values[3].(Dropdown).Value() != 1 {
-				t.Fatalf("Values(%s) = %+v", test.response, values)
+			s := <-got
+			if s.Label.Text != "label" || len(s.Toggles) != 2 || !s.Toggles[0].Value() || s.Toggles[1].Value() ||
+				s.Extra[0].(Dropdown).Value() != 1 || s.Extra[1].(Label).Text != "note" || s.Input.Value() != "text" {
+				t.Fatalf("submitted %+v", s)
 			}
 		})
 	}
 }
 
-type testSubmittable struct {
-	Label  Label
-	Toggle Toggle
-	Input  Input
-	got    chan testSubmittable
-}
-
-func (s testSubmittable) Submit(Submitter, *world.Tx) { s.got <- s }
-
-func TestCustom_SubmitJSONFillsFields(t *testing.T) {
-	got := make(chan testSubmittable, 1)
-	f := New(testSubmittable{Label: NewLabel("label"), Toggle: NewToggle("toggle", false), Input: NewInput("input", "", ""), got: got}, "title")
-	if err := f.SubmitJSON([]byte(`[null,true,"text"]`), nil, nil); err != nil {
+func TestCustom_SubmitJSONLeavesSlicesSent(t *testing.T) {
+	f, got := newTestForm()
+	if err := f.SubmitJSON([]byte(`[null,true,false,1,null,"text"]`), nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	s := <-got
-	if s.Label.Text != "label" || !s.Toggle.Value() || s.Input.Value() != "text" {
-		t.Fatalf("submitted %+v", s)
+	<-got
+	for _, e := range f.Elements() {
+		if toggle, ok := e.(Toggle); ok && toggle.Value() {
+			t.Fatal("submitting changed the elements of the form that was sent")
+		}
 	}
+}
+
+func TestCustom_ElementsExpandSlices(t *testing.T) {
+	f, _ := newTestForm()
+	if elements := f.Elements(); len(elements) != 6 || elements[2].(Toggle).Text != "b" || elements[4].(Label).Text != "note" {
+		t.Fatalf("Elements() = %+v", elements)
+	}
+}
+
+func TestCustom_NullResponseCloses(t *testing.T) {
+	for _, response := range [][]byte{nil, []byte("null"), []byte(" null\n")} {
+		f, got := newTestForm()
+		if err := f.SubmitJSON(response, nil, nil); err != nil {
+			t.Fatalf("SubmitJSON(%q) = %v", response, err)
+		}
+		if _, open := <-got; open {
+			t.Fatalf("SubmitJSON(%q) submitted instead of closing", response)
+		}
+	}
+}
+
+type badSubmittable struct {
+	Values []int
+}
+
+func (badSubmittable) Submit(Submitter, *world.Tx) {}
+
+func TestNew_PanicsOnFieldsThatAreNotElements(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("New accepted a slice of non-elements")
+		}
+	}()
+	New(badSubmittable{Values: []int{1}})
 }

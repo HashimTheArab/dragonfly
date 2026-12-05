@@ -27,25 +27,20 @@ type Custom struct {
 
 // MarshalJSON ...
 func (f Custom) MarshalJSON() ([]byte, error) {
-	return CustomJSON(f.title, f.Elements())
-}
-
-// CustomJSON encodes a custom form with the title and elements passed, for forms whose elements are only
-// known when they are sent.
-func CustomJSON(title string, elements []Element) ([]byte, error) {
 	return json.Marshal(map[string]any{
 		"type":    "custom_form",
-		"title":   title,
-		"content": elements,
+		"title":   f.title,
+		"content": f.Elements(),
 	})
 }
 
 // New creates a new (custom) form with the title passed and returns it. The title is formatted according to
 // the rules of fmt.Sprintln.
 // The submittable passed is used to create the structure of the form. The values of the Submittable's form
-// fields are used to set text, defaults and placeholders. If the Submittable passed is not a struct, New
-// panics. New also panics if one of the exported field types of the Submittable is not one that implements
-// the Element interface.
+// fields are used to set text, defaults and placeholders. A field may also be a slice of elements, which
+// adds each of them in order, so a form may hold a number of elements only known when it is created. If the
+// Submittable passed is not a struct, New panics. New also panics if one of the exported fields of the
+// Submittable is not an element or a slice of elements.
 func New(submittable Submittable, title ...any) Custom {
 	t := reflect.TypeOf(submittable)
 	if t.Kind() != reflect.Struct {
@@ -61,47 +56,61 @@ func (f Custom) Title() string {
 	return f.title
 }
 
-// Elements returns a list of all elements as set in the Submittable passed to form.New().
+// Elements returns a list of all elements as set in the Submittable passed to form.New(), with the elements
+// of slice fields in their place.
 func (f Custom) Elements() []Element {
-	v := reflect.New(reflect.TypeOf(f.submittable)).Elem()
-	v.Set(reflect.ValueOf(f.submittable))
-	n := v.NumField()
-
-	elements := make([]Element, 0, n)
-	for i := 0; i < n; i++ {
-		field := v.Field(i)
-		if !field.CanSet() {
+	v := reflect.ValueOf(f.submittable)
+	elements := make([]Element, 0, v.NumField())
+	for i := 0; i < v.NumField(); i++ {
+		if !v.Type().Field(i).IsExported() {
 			continue
 		}
-		// Each exported field is guaranteed to implement the Element interface.
-		elements = append(elements, field.Interface().(Element))
+		field := v.Field(i)
+		if field.Type().Implements(elementType) {
+			elements = append(elements, field.Interface().(Element))
+			continue
+		}
+		for j := 0; j < field.Len(); j++ {
+			elements = append(elements, field.Index(j).Interface().(Element))
+		}
 	}
 	return elements
 }
 
 // SubmitJSON submits a JSON data slice to the form. The form will check all values in the JSON array passed,
-// making sure their values are valid for the form's elements.
+// making sure their values are valid for the form's elements. Values after the last element are ignored.
 // If the values are valid and can be parsed properly, the Submittable.Submit() method of the form's Submittable is
-// called and the fields of the Submittable will be filled out.
+// called and the fields of the Submittable will be filled out. A nil or null response closes the form.
 func (f Custom) SubmitJSON(b []byte, submitter Submitter, tx *world.Tx) error {
-	if b == nil {
+	if closed(b) {
 		if closer, ok := f.submittable.(Closer); ok {
 			closer.Close(submitter, tx)
 		}
 		return nil
 	}
 
-	values, err := Values(f.Elements(), b)
+	values, err := parseValues(f.Elements(), b)
 	if err != nil {
 		return err
 	}
 	v := reflect.New(reflect.TypeOf(f.submittable)).Elem()
 	v.Set(reflect.ValueOf(f.submittable))
 	for i := 0; i < v.NumField(); i++ {
-		if fieldV := v.Field(i); fieldV.CanSet() {
-			fieldV.Set(reflect.ValueOf(values[0]))
+		field := v.Field(i)
+		if !field.CanSet() {
+			continue
+		}
+		if field.Type().Implements(elementType) {
+			field.Set(reflect.ValueOf(values[0]))
+			values = values[1:]
+			continue
+		}
+		filled := reflect.MakeSlice(field.Type(), field.Len(), field.Len())
+		for j := 0; j < field.Len(); j++ {
+			filled.Index(j).Set(reflect.ValueOf(values[0]))
 			values = values[1:]
 		}
+		field.Set(filled)
 	}
 
 	v.Interface().(Submittable).Submit(submitter, tx)
@@ -109,11 +118,14 @@ func (f Custom) SubmitJSON(b []byte, submitter Submitter, tx *world.Tx) error {
 	return nil
 }
 
-// Values decodes the response b to a custom form with the elements passed. It returns the elements with
-// the submitted values filled out, and read only elements as passed. Values after the last element are
-// ignored. An error is returned if b is not a JSON array, or if a value is missing or not valid for its
-// element.
-func Values(elements []Element, b []byte) ([]Element, error) {
+// closed reports whether a form response means the form was closed.
+func closed(b []byte) bool {
+	return b == nil || bytes.Equal(bytes.TrimSpace(b), []byte("null"))
+}
+
+// parseValues decodes the response b for the elements passed. It returns the elements with the submitted
+// values filled out, and read only elements as passed.
+func parseValues(elements []Element, b []byte) ([]Element, error) {
 	dec := json.NewDecoder(bytes.NewBuffer(b))
 	dec.UseNumber()
 
@@ -207,21 +219,31 @@ func parseValue(elem Element, s any) (Element, error) {
 	return nil, fmt.Errorf("element %T does not take a value", elem)
 }
 
-// verify verifies if the form is valid, checking if the fields all implement the Element interface. It panics
-// if the form is not valid.
+// elementType is the type of the Element interface.
+var elementType = reflect.TypeOf((*Element)(nil)).Elem()
+
+// verify verifies if the form is valid, checking if the fields all are elements or slices of elements. It
+// panics if the form is not valid.
 func (f Custom) verify() {
-	el := reflect.TypeOf((*Element)(nil)).Elem()
-
-	v := reflect.New(reflect.TypeOf(f.submittable)).Elem()
-	v.Set(reflect.ValueOf(f.submittable))
-
-	t := reflect.TypeOf(f.submittable)
+	v := reflect.ValueOf(f.submittable)
 	for i := 0; i < v.NumField(); i++ {
-		if !v.Field(i).CanSet() {
+		if !v.Type().Field(i).IsExported() {
 			continue
 		}
-		if !t.Field(i).Type.Implements(el) {
-			panic("all exported fields must implement form.Element interface")
+		field := v.Field(i)
+		if field.Type().Implements(elementType) {
+			if field.Kind() == reflect.Interface && field.IsNil() {
+				panic("form.Element fields must not be nil")
+			}
+			continue
+		}
+		if field.Kind() != reflect.Slice || !field.Type().Elem().Implements(elementType) {
+			panic("all exported fields must implement form.Element interface or be slices of form.Element")
+		}
+		for j := 0; j < field.Len(); j++ {
+			if e := field.Index(j); e.Kind() == reflect.Interface && e.IsNil() {
+				panic("form.Element slice entries must not be nil")
+			}
 		}
 	}
 }
