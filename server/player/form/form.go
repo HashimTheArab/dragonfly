@@ -188,7 +188,7 @@ func parseValue(elem Element, s any) (Element, error) {
 		if !ok || err != nil {
 			return nil, fmt.Errorf("value %v is not allowed for slider element", s)
 		}
-		if f > element.Max || f < element.Min {
+		if float32(f) > float32(element.Max) || float32(f) < float32(element.Min) {
 			return nil, fmt.Errorf("slider value %v is out of range %v-%v", f, element.Min, element.Max)
 		}
 		element.value = f
@@ -199,7 +199,7 @@ func parseValue(elem Element, s any) (Element, error) {
 		if !ok || err != nil {
 			return nil, fmt.Errorf("value %v is not allowed for dropdown element", s)
 		}
-		if f < 0 || int(f) >= len(element.Options) {
+		if f < 0 || f >= int64(len(element.Options)) {
 			return nil, fmt.Errorf("dropdown value %v is out of range %v-%v", f, 0, len(element.Options)-1)
 		}
 		element.value = int(f)
@@ -210,7 +210,7 @@ func parseValue(elem Element, s any) (Element, error) {
 		if !ok || err != nil {
 			return nil, fmt.Errorf("value %v is not allowed for dropdown element", s)
 		}
-		if f < 0 || int(f) >= len(element.Options) {
+		if f < 0 || f >= int64(len(element.Options)) {
 			return nil, fmt.Errorf("dropdown value %v is out of range %v-%v", f, 0, len(element.Options)-1)
 		}
 		element.value = int(f)

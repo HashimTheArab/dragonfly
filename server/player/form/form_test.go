@@ -106,3 +106,35 @@ func TestNew_PanicsOnFieldsThatAreNotElements(t *testing.T) {
 	}()
 	New(badSubmittable{Values: []int{1}})
 }
+
+type sliderSubmittable struct {
+	Slider Slider
+	got    chan float64
+}
+
+func (s sliderSubmittable) Submit(Submitter, *world.Tx) { s.got <- s.Slider.Value() }
+
+func TestCustom_SliderBoundsUseClientPrecision(t *testing.T) {
+	for _, test := range []struct {
+		response string
+		ok       bool
+	}{
+		{response: `[0.699999988079071]`, ok: true},
+		{response: `[1.100000023841858]`, ok: true},
+		{response: `[1.2]`},
+		{response: `[0.6]`},
+	} {
+		got := make(chan float64, 1)
+		f := New(sliderSubmittable{Slider: NewSlider("slider", 0.7, 1.1, 0.1, 0.9), got: got})
+		if err := f.SubmitJSON([]byte(test.response), nil, nil); (err == nil) != test.ok {
+			t.Fatalf("SubmitJSON(%s) error = %v, want ok %v", test.response, err, test.ok)
+		}
+	}
+}
+
+func TestCustom_DropdownIndexBeyondInt32(t *testing.T) {
+	f, _ := newTestForm()
+	if err := f.SubmitJSON([]byte(`[null,true,false,4294967296,null,"text"]`), nil, nil); err == nil {
+		t.Fatal("an index past the options was accepted")
+	}
+}
