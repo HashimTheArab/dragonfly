@@ -12,6 +12,7 @@ import (
 // Piston is a piston or sticky piston. It is placed as in the game, but it
 // does not push blocks. Its block actor data is kept as it was read.
 type Piston struct {
+	sourceWaterDisplacer
 	solid
 	transparent
 
@@ -38,6 +39,11 @@ func (p Piston) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *world
 	return placed(ctx)
 }
 
+// SideClosed ...
+func (Piston) SideClosed(cube.Pos, cube.Pos, *world.Tx) bool {
+	return false
+}
+
 // EncodeBlock ...
 func (p Piston) EncodeBlock() (string, map[string]any) {
 	name := "minecraft:piston"
@@ -61,8 +67,9 @@ func (p Piston) DecodeNBT(data map[string]any) any {
 	return p
 }
 
-// EncodeNBT returns the block actor data the piston was decoded with.
-func (p Piston) EncodeNBT() map[string]any { return maps.Clone(p.data) }
+// EncodeNBT returns the block actor data the piston was decoded with, or
+// only its ID for a new piston.
+func (p Piston) EncodeNBT() map[string]any { return actorNBT(p.data, p.BlockActorID()) }
 
 // BlockActorID returns the Bedrock NBT identifier for Piston.
 func (Piston) BlockActorID() string { return "PistonArm" }

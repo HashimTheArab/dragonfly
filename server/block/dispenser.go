@@ -4,6 +4,7 @@ import (
 	"maps"
 
 	"github.com/df-mc/dragonfly/server/block/cube"
+	"github.com/df-mc/dragonfly/server/internal/nbtconv"
 	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/world"
 	"github.com/go-gl/mathgl/mgl64"
@@ -22,9 +23,11 @@ type Dispenser struct {
 	data map[string]any
 }
 
-// BreakInfo ...
-func (Dispenser) BreakInfo() BreakInfo {
-	return newBreakInfo(3.5, pickaxeHarvestable, pickaxeEffective, oneOf(Dispenser{}))
+// BreakInfo drops the items saved in the block actor data as well.
+func (d Dispenser) BreakInfo() BreakInfo {
+	return newBreakInfo(3.5, pickaxeHarvestable, pickaxeEffective, oneOf(Dispenser{})).withBreakHandler(func(pos cube.Pos, tx *world.Tx, _ item.User) {
+		dropSavedItems(tx, d.data, pos)
+	})
 }
 
 // UseOnBlock places the dispenser facing the user.
@@ -68,11 +71,33 @@ func (d Dispenser) DecodeNBT(data map[string]any) any {
 	return d
 }
 
-// EncodeNBT returns the block actor data the dispenser was decoded with.
-func (d Dispenser) EncodeNBT() map[string]any { return maps.Clone(d.data) }
+// EncodeNBT returns the block actor data the dispenser was decoded with, or
+// only its ID for a new dispenser.
+func (d Dispenser) EncodeNBT() map[string]any { return actorNBT(d.data, d.BlockActorID()) }
 
 // BlockActorID returns the Bedrock NBT identifier for Dispenser.
 func (Dispenser) BlockActorID() string { return "Dispenser" }
+
+// actorNBT returns a copy of data, the block actor data a block was decoded
+// with, that also holds the block actor id.
+func actorNBT(data map[string]any, id string) map[string]any {
+	m := maps.Clone(data)
+	if m == nil {
+		m = make(map[string]any, 1)
+	}
+	m["id"] = id
+	return m
+}
+
+// dropSavedItems drops the items saved in a container's block actor data.
+func dropSavedItems(tx *world.Tx, data map[string]any, pos cube.Pos) {
+	for _, slot := range nbtconv.Slice(data, "Items") {
+		m, _ := slot.(map[string]any)
+		if it := item.ReadNBT(m, nil); !it.Empty() {
+			dropItem(tx, it, pos.Vec3Centre())
+		}
+	}
+}
 
 // allDispensers enumerates every dispenser state.
 func allDispensers() (all []world.Block) {

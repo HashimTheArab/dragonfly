@@ -14,6 +14,7 @@ import (
 // game, but it does not carry a redstone signal. Its block actor data is kept
 // as it was read.
 type Comparator struct {
+	sourceWaterDisplacer
 	transparent
 
 	// Facing is the side the main signal enters from, which faces the player
@@ -25,6 +26,19 @@ type Comparator struct {
 	Subtract bool
 
 	data map[string]any
+}
+
+// SideClosed ...
+func (Comparator) SideClosed(cube.Pos, cube.Pos, *world.Tx) bool {
+	return false
+}
+
+// NeighbourUpdateTick breaks the comparator when the block below no longer
+// holds it up.
+func (c Comparator) NeighbourUpdateTick(pos, _ cube.Pos, tx *world.Tx) {
+	if !diodeSupported(tx, pos) {
+		breakBlock(c, pos, tx)
+	}
 }
 
 // Model ...
@@ -83,8 +97,9 @@ func (c Comparator) DecodeNBT(data map[string]any) any {
 	return c
 }
 
-// EncodeNBT returns the block actor data the comparator was decoded with.
-func (c Comparator) EncodeNBT() map[string]any { return maps.Clone(c.data) }
+// EncodeNBT returns the block actor data the comparator was decoded with, or
+// only its ID for a new comparator.
+func (c Comparator) EncodeNBT() map[string]any { return actorNBT(c.data, c.BlockActorID()) }
 
 // BlockActorID returns the Bedrock NBT identifier shared by powered and
 // unpowered comparators.

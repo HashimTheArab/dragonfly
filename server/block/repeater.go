@@ -11,6 +11,7 @@ import (
 // Repeater is a redstone repeater. It is placed and configured as in the
 // game, but it does not carry a redstone signal.
 type Repeater struct {
+	sourceWaterDisplacer
 	transparent
 
 	// Facing is the side the signal enters from, which faces the player who
@@ -19,6 +20,19 @@ type Repeater struct {
 	// Delay is the encoded delay, from zero to three.
 	Delay   int
 	Powered bool
+}
+
+// SideClosed ...
+func (Repeater) SideClosed(cube.Pos, cube.Pos, *world.Tx) bool {
+	return false
+}
+
+// NeighbourUpdateTick breaks the repeater when the block below no longer
+// holds it up.
+func (r Repeater) NeighbourUpdateTick(pos, _ cube.Pos, tx *world.Tx) {
+	if !diodeSupported(tx, pos) {
+		breakBlock(r, pos, tx)
+	}
 }
 
 // Model ...
