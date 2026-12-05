@@ -11,7 +11,7 @@ import (
 // Repeater is a redstone repeater. It is placed and configured as in the
 // game, but it does not carry a redstone signal.
 type Repeater struct {
-	sourceWaterDisplacer
+	flowingWaterDisplacer
 	transparent
 
 	// Facing is the side the signal enters from, which faces the player who

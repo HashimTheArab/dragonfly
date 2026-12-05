@@ -14,7 +14,7 @@ import (
 // game, but it does not carry a redstone signal. Its block actor data is kept
 // as it was read.
 type Comparator struct {
-	sourceWaterDisplacer
+	flowingWaterDisplacer
 	transparent
 
 	// Facing is the side the main signal enters from, which faces the player

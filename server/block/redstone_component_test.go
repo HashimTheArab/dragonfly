@@ -105,3 +105,29 @@ func TestBlock_RedstoneBlocksKeepWaterSource(t *testing.T) {
 		}
 	}
 }
+
+func TestBlock_FlowingWaterEntersDiodesOnly(t *testing.T) {
+	pos := cube.Pos{0, 64, 0}
+	src := pos.Side(cube.FaceWest)
+	for _, test := range []struct {
+		block world.Block
+		fills bool
+	}{
+		{block: Repeater{}, fills: true},
+		{block: Comparator{}, fills: true},
+		{block: Piston{}},
+	} {
+		w := world.Config{Synchronous: true}.New()
+		var flowed, filled bool
+		runWorld(w, func(tx *world.Tx) {
+			tx.SetBlock(pos.Side(cube.FaceDown), Stone{}, nil)
+			tx.SetBlock(pos, test.block, nil)
+			flowed = flowInto(Water{Still: true, Depth: 8}, src, pos, tx, false)
+			_, filled = tx.Liquid(pos)
+		})
+		_ = w.Close()
+		if flowed != test.fills || filled != test.fills {
+			t.Errorf("%T reached by flowing water: flowed %v, waterlogged %v; want %v", test.block, flowed, filled, test.fills)
+		}
+	}
+}
