@@ -40,7 +40,7 @@ func (f Custom) MarshalJSON() ([]byte, error) {
 // fields are used to set text, defaults and placeholders. A field may also be a slice of elements, which
 // adds each of them in order, so a form may hold a number of elements only known when it is created. If the
 // Submittable passed is not a struct, New panics. New also panics if one of the exported fields of the
-// Submittable is not an element or a slice of elements.
+// Submittable is not an element or a slice of elements, or if an element is nil or a pointer.
 func New(submittable Submittable, title ...any) Custom {
 	t := reflect.TypeOf(submittable)
 	if t.Kind() != reflect.Struct {
@@ -232,19 +232,25 @@ func (f Custom) verify() {
 		}
 		field := v.Field(i)
 		if field.Type().Implements(elementType) {
-			if field.Kind() == reflect.Interface && field.IsNil() {
-				panic("form.Element fields must not be nil")
-			}
+			verifyElement(field)
 			continue
 		}
 		if field.Kind() != reflect.Slice || !field.Type().Elem().Implements(elementType) {
 			panic("all exported fields must implement form.Element interface or be slices of form.Element")
 		}
 		for j := 0; j < field.Len(); j++ {
-			if e := field.Index(j); e.Kind() == reflect.Interface && e.IsNil() {
-				panic("form.Element slice entries must not be nil")
-			}
+			verifyElement(field.Index(j))
 		}
+	}
+}
+
+// verifyElement panics if the element held by v is nil or a pointer, which cannot hold a submitted value.
+func verifyElement(v reflect.Value) {
+	if v.Kind() == reflect.Interface {
+		v = v.Elem()
+	}
+	if !v.IsValid() || v.Kind() == reflect.Pointer {
+		panic("form elements must not be nil or pointers")
 	}
 }
 

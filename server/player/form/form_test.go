@@ -92,19 +92,31 @@ func TestCustom_NullResponseCloses(t *testing.T) {
 	}
 }
 
-type badSubmittable struct {
-	Values []int
+type fieldSubmittable[T any] struct {
+	Field T
 }
 
-func (badSubmittable) Submit(Submitter, *world.Tx) {}
+func (fieldSubmittable[T]) Submit(Submitter, *world.Tx) {}
 
-func TestNew_PanicsOnFieldsThatAreNotElements(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("New accepted a slice of non-elements")
-		}
-	}()
-	New(badSubmittable{Values: []int{1}})
+func TestNew_PanicsOnInvalidFields(t *testing.T) {
+	toggle := NewToggle("toggle", false)
+	for name, submittable := range map[string]Submittable{
+		"slice of non-elements":    fieldSubmittable[[]int]{Field: []int{1}},
+		"nil element":              fieldSubmittable[Element]{},
+		"nil slice entry":          fieldSubmittable[[]Element]{Field: []Element{nil}},
+		"pointer element":          fieldSubmittable[*Toggle]{Field: &toggle},
+		"pointer slice entry":      fieldSubmittable[[]*Toggle]{Field: []*Toggle{&toggle}},
+		"pointer in element slice": fieldSubmittable[[]Element]{Field: []Element{&toggle}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("New accepted the field")
+				}
+			}()
+			New(submittable)
+		})
+	}
 }
 
 type sliderSubmittable struct {
