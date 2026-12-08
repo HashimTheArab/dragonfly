@@ -288,10 +288,13 @@ func (c ExplosionConfig) Exposure(src world.BlockSource, origin mgl64.Vec3, box 
 				var collided bool
 				trace.TraverseBlocks(origin, point, func(pos cube.Pos) (cont bool) {
 					cell := &cells[pos[0]&3|pos[1]&3<<2|pos[2]&3<<4]
-					if cell.block == nil || cell.pos != pos {
-						*cell = exposureCell{pos: pos, block: src.Block(pos)}
+					if cell.block == nil && !cell.liquid || cell.pos != pos {
+						*cell = exposureCell{pos: pos}
 						if underwater {
 							_, cell.liquid = liquids.Liquid(pos)
+						}
+						if !cell.liquid {
+							cell.block = src.Block(pos)
 						}
 					}
 					collided = cell.liquid || trace.BlockIntersects(pos, src, cell.block, origin, point)
