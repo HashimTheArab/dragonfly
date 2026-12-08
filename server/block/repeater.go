@@ -19,6 +19,9 @@ type Repeater struct {
 	// Delay is the encoded delay, from zero to three.
 	Delay   int
 	Powered bool
+	// Locked specifies if a repeater or comparator powering the side holds the
+	// repeater's output.
+	Locked bool
 }
 
 // Model ...
@@ -46,14 +49,14 @@ func (Repeater) Activate(cube.Pos, cube.Face, *world.Tx, item.User, *item.UseCon
 	return true
 }
 
-// WithAmbientState copies whether other is powered, which the circuit decides
+// WithAmbientState copies whether other is powered and locked, which the circuit decides
 // rather than how the repeater was placed.
 func (r Repeater) WithAmbientState(other world.Block) (world.Block, bool) {
 	o, ok := other.(Repeater)
 	if !ok {
 		return r, false
 	}
-	r.Powered = o.Powered
+	r.Powered, r.Locked = o.Powered, o.Locked
 	return r, true
 }
 
@@ -63,7 +66,7 @@ func (r Repeater) EncodeBlock() (string, map[string]any) {
 	if r.Powered {
 		name = "minecraft:powered_repeater"
 	}
-	return name, map[string]any{"minecraft:cardinal_direction": r.Facing.String(), "repeater_delay": int32(r.Delay)}
+	return name, map[string]any{"minecraft:cardinal_direction": r.Facing.String(), "repeater_delay": int32(r.Delay), "locked": boolByte(r.Locked)}
 }
 
 // EncodeItem returns the shared item identity of powered and unpowered states.
@@ -74,7 +77,9 @@ func allRepeaters() (all []world.Block) {
 	for _, facing := range cube.Directions() {
 		for delay := range 4 {
 			for _, powered := range []bool{false, true} {
-				all = append(all, Repeater{Facing: facing, Delay: delay, Powered: powered})
+				for _, locked := range []bool{false, true} {
+					all = append(all, Repeater{Facing: facing, Delay: delay, Powered: powered, Locked: locked})
+				}
 			}
 		}
 	}

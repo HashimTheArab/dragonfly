@@ -1,5 +1,3 @@
-github.com/HashimTheArab/gophertunnel v1.25.3-0.20261112135745-e4fbbb67f1e9 h1:jXTg+Jcs4zL/kJFfMhAgT8F3Rumf0On+t8crDoqSV+U=
-github.com/HashimTheArab/gophertunnel v1.25.3-0.20261112135745-e4fbbb67f1e9/go.mod h1:Pr7sQtABeWEaFOXtJhZtbjNZe9eWRZQBxVb0clYUf7U=
 github.com/andreburgaud/crypt2go v1.8.0 h1:J73vGTb1P6XL69SSuumbKs0DWn3ulbl9L92ZXBjw6pc=
 github.com/andreburgaud/crypt2go v1.8.0/go.mod h1:L5nfShQ91W78hOWhUH2tlGRPO+POAPJAF5fKOLB9SXg=
 github.com/brentp/intintmap v0.0.0-20251106190759-56907b1f8479 h1:UZbbt19ACBOFO+CiDQFjaEoPJkBhj7GNGtIq59WR6Os=
@@ -41,10 +39,12 @@ github.com/hashimthearab/go-raknet v1.15.1-0.20261109085609-484503321e03 h1:aAp/
 github.com/hashimthearab/go-raknet v1.15.1-0.20261109085609-484503321e03/go.mod h1:/yysjwfCXm2+2OY8mBazLzcxJ3irnylKCyG3FLgUPVU=
 github.com/hashimthearab/go-xsapi/v2 v2.0.0-20260629063438-188b35931d3e h1:dayVyGUZtq/2Gd1OWY66p5DcSShNk+TWCYWjs+rken4=
 github.com/hashimthearab/go-xsapi/v2 v2.0.0-20260629063438-188b35931d3e/go.mod h1:Gi/zQG2DFMJOMt4DIjuBuINTnU4YnZINe+RyFyza8oo=
+github.com/hashimthearab/gophertunnel v1.25.3-0.20261208195056-8f75babfd2be h1:qns45ueA0QBkqpmNPaXznFsCSHPTi8GP68VEiN4vD9E=
+github.com/hashimthearab/gophertunnel v1.25.3-0.20261208195056-8f75babfd2be/go.mod h1:vgp9RqjOKiFDAtmeDi15ExfEhChkgx/fqaogN4X6p1Q=
 github.com/hpcloud/tail v1.0.0/go.mod h1:ab1qPbhIpdTxEkNHXyeSf5vhxWSCs/tWer42PpOxQnU=
 github.com/klauspost/compress v1.13.6/go.mod h1:/3/Vjq9QcHkK5uEr5lBEmyoZ1iFhe47etQ6QUkpK6sk=
-github.com/klauspost/compress v1.18.4 h1:RPhnKRAQ4Fh8zU2FY/6ZFDwTVTxgJ/EMydqSTzE9a2c=
-github.com/klauspost/compress v1.18.4/go.mod h1:R0h/fSBs8DE4ENlcrlib3PsXS61voFxhIs2DeRhCvJ4=
+github.com/klauspost/compress v1.20.5 h1:rJj5VjH4xQxbnLphg6eqUcDxRFCw1jpMdDY9qXlrwSs=
+github.com/klauspost/compress v1.20.5/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
 github.com/nxadm/tail v1.4.11 h1:8feyoE3OzPrcshW5/MJ4sGESc5cqmGkGCWlco4l0bqY=
 github.com/nxadm/tail v1.4.11/go.mod h1:OTaG3NK980DZzxbRq6lEuzgU+mug70nY11sMd4JXXHc=
 github.com/onsi/ginkgo v1.6.0/go.mod h1:lLunBs/Ym6LB5Z9jYTR76FiuTmxDTDusOGeTQH+WWjE=
