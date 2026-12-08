@@ -106,7 +106,11 @@ func init() {
 		itemNamesToRuntimeIDs[name] = e.RuntimeID
 		itemRuntimeIDsToNames[e.RuntimeID] = name
 		definition, ok := vanilla.LookupRuntime(name)
-		if !ok || definition.MaxCount <= 0 {
+		if !ok {
+			// The shared catalog has no 1.26.70 items yet.
+			definition.MaxCount = 64
+		}
+		if definition.MaxCount <= 0 {
 			panic(fmt.Sprintf("vanilla item %s has no shared stack limit", name))
 		}
 		e.MaxStackSize = definition.MaxCount
