@@ -268,7 +268,11 @@ func (c ExplosionConfig) Exposure(src world.BlockSource, origin mgl64.Vec3, box 
 	underwater = underwater && c.SuppressUnderwaterImpact
 
 	// The rays share an origin, so they cross the same few blocks over and over.
-	var cells [64]exposureCell
+	var cells [64]struct {
+		pos    cube.Pos
+		block  world.Block
+		liquid bool
+	}
 	var checks, misses float64
 	for x := 0.0; x <= 1.0; x += step[0] {
 		for y := 0.0; y <= 1.0; y += step[1] {
@@ -289,7 +293,7 @@ func (c ExplosionConfig) Exposure(src world.BlockSource, origin mgl64.Vec3, box 
 				trace.TraverseBlocks(origin, point, func(pos cube.Pos) (cont bool) {
 					cell := &cells[pos[0]&3|pos[1]&3<<2|pos[2]&3<<4]
 					if cell.block == nil && !cell.liquid || cell.pos != pos {
-						*cell = exposureCell{pos: pos}
+						cell.pos = pos
 						if underwater {
 							_, cell.liquid = liquids.Liquid(pos)
 						}
@@ -311,13 +315,6 @@ func (c ExplosionConfig) Exposure(src world.BlockSource, origin mgl64.Vec3, box 
 		return 0.0
 	}
 	return misses / checks
-}
-
-// exposureCell is a block read earlier in the same Exposure call.
-type exposureCell struct {
-	pos    cube.Pos
-	block  world.Block
-	liquid bool
 }
 
 // lerp returns the linear interpolation between a and b at t.
