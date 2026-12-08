@@ -2,7 +2,7 @@ module github.com/df-mc/dragonfly
 
 go 1.26.1
 
-replace github.com/sandertv/gophertunnel => github.com/hashimthearab/gophertunnel v1.25.3-0.20261208195056-8f75babfd2be
+replace github.com/sandertv/gophertunnel => github.com/hashimthearab/gophertunnel v1.25.3-0.20261208195857-af4cf27eca4a
 
 require (
 	github.com/brentp/intintmap v0.0.0-20251106190759-56907b1f8479
