@@ -1019,7 +1019,7 @@ func (ReinforcedDeepslate) Hash() (uint64, uint64) {
 }
 
 func (r Repeater) Hash() (uint64, uint64) {
-	return hashRepeater, uint64(r.Facing) | uint64(r.Delay)<<2 | uint64(boolByte(r.Powered))<<10
+	return hashRepeater, uint64(r.Facing) | uint64(r.Delay)<<2 | uint64(boolByte(r.Powered))<<10 | uint64(boolByte(r.Locked))<<11
 }
 
 func (Resin) Hash() (uint64, uint64) {
