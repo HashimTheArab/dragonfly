@@ -282,9 +282,11 @@ func (chunk *Chunk) SetBiome(x uint8, y int16, z uint8, biome uint32) {
 // biome IDs are stored, with no indices for a uniform section. As with SetBiome, y must
 // be within the Chunk's vertical range.
 func (chunk *Chunk) SetBiomeSection(y int16, biomes [4][4][4]uint32) {
-	var values [64]uint32
-	var indices [4][4][4]uint16
-	count := 0
+	var (
+		values  [64]uint32
+		indices [4][4][4]uint16
+		count   int
+	)
 	for x := range biomes {
 		for y := range biomes[x] {
 			for z, biome := range biomes[x][y] {
