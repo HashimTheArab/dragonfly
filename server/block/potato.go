@@ -84,7 +84,7 @@ func (p Potato) BreakInfo() BreakInfo {
 			return 0
 		}})
 	}
-	return cropBreakInfo(0, nothingEffective, drops...)
+	return cropBreakInfo(0, hoeEffective, drops...)
 }
 
 // CompostChance ...
