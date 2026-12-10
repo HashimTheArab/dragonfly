@@ -1,9 +1,9 @@
 package world
 
 import (
-	"slices"
 	"testing"
 
+	sharedregistry "github.com/cinnabar-mc/protocolgen/generated/data/registry"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
 
@@ -31,7 +31,7 @@ func TestNewNetworkBlockRegistry_NegotiatedVanillaBlocks(t *testing.T) {
 				advertised[entry.Name] = true
 			}
 			for _, block := range DataDrivenBlocks() {
-				want := advertised[block.Name] || slices.Contains(nativeDataDrivenBlocks, block.Name)
+				want := advertised[block.Name] || !sharedregistry.DefinitionOnly(block.Name)
 				if _, ok := registry.StateToRuntimeID(block.Name, nil); ok != want {
 					t.Errorf("%s present = %t, want %t", block.Name, ok, want)
 				}
@@ -78,11 +78,9 @@ func TestNewNetworkBlockRegistry_BuiltInRuntimeIDsWithoutOptionalBlocks(t *testi
 	}
 }
 
-func TestNativeDataDrivenBlocksAreDataDriven(t *testing.T) {
-	for _, name := range nativeDataDrivenBlocks {
-		if !slices.ContainsFunc(DataDrivenBlocks(), func(block DataDrivenBlock) bool { return block.Name == name }) {
-			t.Errorf("%s is not a data-driven block", name)
-		}
+func TestDataDrivenBlocksMatchSharedClassification(t *testing.T) {
+	if got, want := len(DataDrivenBlocks()), sharedregistry.DataDrivenBlockCount; got != want {
+		t.Fatalf("%d data-driven blocks, shared catalog classifies %d", got, want)
 	}
 }
 

@@ -4,30 +4,21 @@ import (
 	"slices"
 	"strings"
 
+	sharedregistry "github.com/cinnabar-mc/protocolgen/generated/data/registry"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
 
-// nativeDataDrivenBlocks are vanilla data-driven definitions that only add components to
-// natively registered blocks. Their behavior pack definitions have no menu category, and
-// every remote palette contains them whether or not a server advertises them.
-var nativeDataDrivenBlocks = []string{
-	"minecraft:calcite_wall",
-	"minecraft:packed_ice_brick_wall",
-	"minecraft:polished_calcite_brick_wall",
-	"minecraft:polished_calcite_wall",
-	"minecraft:snow_brick_wall",
-}
-
 // NewNetworkBlockRegistry builds a finalized registry for a StartGame block palette.
-// Vanilla data-driven blocks participate only when advertised, while built-in
-// vanilla blocks, including nativeDataDrivenBlocks, always participate. Advertised custom implementations are
+// Vanilla data-driven blocks that need a definition participate only when advertised,
+// while built-in vanilla blocks, including data-driven definitions that only add
+// components to them, always participate. Advertised custom implementations are
 // retained; other custom states come from the advertised definitions.
 // The returned registry is independent of DefaultBlockRegistry.
 func NewNetworkBlockRegistry(entries []protocol.BlockEntry) (BlockRegistry, error) {
 	registry := NewBlockRegistry().(*BasicBlockRegistry)
 	omitted := make(map[string]struct{}, len(DataDrivenBlocks()))
 	for _, block := range DataDrivenBlocks() {
-		if !slices.Contains(nativeDataDrivenBlocks, block.Name) {
+		if sharedregistry.DefinitionOnly(block.Name) {
 			omitted[block.Name] = struct{}{}
 		}
 	}
