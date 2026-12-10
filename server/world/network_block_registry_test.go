@@ -1,6 +1,7 @@
 package world
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -30,8 +31,9 @@ func TestNewNetworkBlockRegistry_NegotiatedVanillaBlocks(t *testing.T) {
 				advertised[entry.Name] = true
 			}
 			for _, block := range DataDrivenBlocks() {
-				if _, ok := registry.StateToRuntimeID(block.Name, nil); ok != advertised[block.Name] {
-					t.Errorf("%s present = %t, advertised = %t", block.Name, ok, advertised[block.Name])
+				want := advertised[block.Name] || slices.Contains(nativeDataDrivenBlocks, block.Name)
+				if _, ok := registry.StateToRuntimeID(block.Name, nil); ok != want {
+					t.Errorf("%s present = %t, want %t", block.Name, ok, want)
 				}
 			}
 			if tc.name == "all" {
@@ -55,8 +57,9 @@ func TestNewNetworkBlockRegistry_BuiltInRuntimeIDsWithoutOptionalBlocks(t *testi
 		name string
 		id   uint32
 	}{
-		{"minecraft:oak_log", 1807}, {"minecraft:stone", 3219},
-		{"minecraft:grass_block", 15280}, {"minecraft:barrier", 15830}, {"minecraft:air", 17761},
+		{"minecraft:oak_log", 1969}, {"minecraft:stone", 3381}, {"minecraft:andesite", 3379},
+		{"minecraft:calcite_wall", 4147}, {"minecraft:grass_block", 16090},
+		{"minecraft:barrier", 16640}, {"minecraft:air", 18571},
 	} {
 		if got, ok := registry.StateToRuntimeID(tc.name, nil); !ok || got != tc.id {
 			t.Errorf("%s runtime ID = (%d, %t), want %d", tc.name, got, ok, tc.id)
@@ -72,6 +75,14 @@ func TestNewNetworkBlockRegistry_BuiltInRuntimeIDsWithoutOptionalBlocks(t *testi
 	}
 	if back, ok := registry.HashToRuntimeID(hash); !ok || back != custom {
 		t.Fatal("custom hash did not round-trip")
+	}
+}
+
+func TestNativeDataDrivenBlocksAreDataDriven(t *testing.T) {
+	for _, name := range nativeDataDrivenBlocks {
+		if !slices.ContainsFunc(DataDrivenBlocks(), func(block DataDrivenBlock) bool { return block.Name == name }) {
+			t.Errorf("%s is not a data-driven block", name)
+		}
 	}
 }
 
