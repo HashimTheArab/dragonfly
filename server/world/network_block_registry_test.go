@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	sharedregistry "github.com/cinnabar-mc/protocolgen/generated/data/registry"
+	"github.com/sandertv/gophertunnel/minecraft/nbt"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
 
@@ -79,8 +80,24 @@ func TestNewNetworkBlockRegistry_BuiltInRuntimeIDsWithoutOptionalBlocks(t *testi
 }
 
 func TestDataDrivenBlocksMatchSharedClassification(t *testing.T) {
-	if got, want := len(DataDrivenBlocks()), sharedregistry.DataDrivenBlockCount; got != want {
-		t.Fatalf("%d data-driven blocks, shared catalog classifies %d", got, want)
+	var shared struct {
+		Blocks []DataDrivenBlock `nbt:"blocks"`
+	}
+	if err := nbt.UnmarshalEncoding(sharedregistry.DataDrivenBlocksNBT(), &shared, nbt.LittleEndian); err != nil {
+		t.Fatal(err)
+	}
+	missing := map[string]bool{}
+	for _, block := range shared.Blocks {
+		missing[block.Name] = true
+	}
+	for _, block := range DataDrivenBlocks() {
+		if !missing[block.Name] {
+			t.Errorf("%s is not in the shared catalog", block.Name)
+		}
+		delete(missing, block.Name)
+	}
+	for name := range missing {
+		t.Errorf("shared catalog block %s is missing", name)
 	}
 }
 
