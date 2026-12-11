@@ -4,19 +4,23 @@ import (
 	"slices"
 	"strings"
 
+	sharedregistry "github.com/cinnabar-mc/protocolgen/generated/data/registry"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
 
 // NewNetworkBlockRegistry builds a finalized registry for a StartGame block palette.
-// Vanilla data-driven blocks participate only when advertised, while built-in
-// vanilla blocks always participate. Advertised custom implementations are
+// Vanilla data-driven blocks that need a definition participate only when advertised,
+// while built-in vanilla blocks, including data-driven definitions that only add
+// components to them, always participate. Advertised custom implementations are
 // retained; other custom states come from the advertised definitions.
 // The returned registry is independent of DefaultBlockRegistry.
 func NewNetworkBlockRegistry(entries []protocol.BlockEntry) (BlockRegistry, error) {
 	registry := NewBlockRegistry().(*BasicBlockRegistry)
 	omitted := make(map[string]struct{}, len(DataDrivenBlocks()))
 	for _, block := range DataDrivenBlocks() {
-		omitted[block.Name] = struct{}{}
+		if sharedregistry.DefinitionOnly(block.Name) {
+			omitted[block.Name] = struct{}{}
+		}
 	}
 	for _, block := range registry.blocks {
 		name, _ := block.EncodeBlock()
