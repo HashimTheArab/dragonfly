@@ -46,6 +46,12 @@ type BreakContext struct {
 	// Riding is true if the player is in a vehicle, which slows mining by 5x. Flying does not suppress
 	// this penalty the way it suppresses the airborne one.
 	Riding bool
+	// ServerAuthoritative selects the break time of a vanilla server that decides when the block breaks. Such a
+	// server counts status effects towards the mining speed only, so under Haste or Conduit Power the break
+	// takes longer than the client expects and finishing it on the client's time is refused. The slower of the
+	// two is used, so that a break never finishes sooner than an unmodified client's either. Other servers may
+	// decide when the block breaks without using this time: a Player leaves the field false.
+	ServerAuthoritative bool
 }
 
 // breakTick is the interval the client accumulates destroy progress on.
@@ -120,11 +126,15 @@ func BreakDuration(b world.Block, i item.Stack, ctx BreakContext) time.Duration 
 	} else {
 		progress /= 100
 	}
+	serverProgress := progress
 	if positive > 0 {
 		progress = float32(float64(progress) * math.Pow(hasteProgressBase, float64(positive)))
 	}
 	if ctx.MiningFatigueLevel > 0 {
 		progress = float32(float64(progress) * math.Pow(fatigueProgressBase, float64(ctx.MiningFatigueLevel)))
+	}
+	if ctx.ServerAuthoritative {
+		progress = min(progress, serverProgress)
 	}
 
 	ticks, ok := breakTicks(progress)
