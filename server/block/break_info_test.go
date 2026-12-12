@@ -86,6 +86,14 @@ func TestBreakDuration(t *testing.T) {
 			wantTicks: 11,
 		},
 		{
+			// The server takes 174 ticks here and the client 422, so waiting for the slower one is enough.
+			name:      "the server waits no longer than the client under conduit power and mining fatigue",
+			block:     block.Prismarine{},
+			stack:     diamondPick,
+			ctx:       block.BreakContext{ConduitPowerLevel: 1, MiningFatigueLevel: 3, ServerAuthoritative: true},
+			wantTicks: 422,
+		},
+		{
 			name:      "airborne penalty before rounding",
 			block:     block.Stone{},
 			stack:     diamondPick,
