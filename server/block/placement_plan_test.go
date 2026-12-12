@@ -194,6 +194,8 @@ func TestBlock_MatchesBuiltStateIgnoresOnlyAmbientState(t *testing.T) {
 		{name: "observer power", wanted: Observer{Facing: cube.FaceUp}, actual: Observer{Facing: cube.FaceUp, Powered: true}, match: true},
 		{name: "dispenser trigger", wanted: Dispenser{}, actual: Dispenser{Triggered: true}, match: true},
 		{name: "dispenser facing", wanted: Dispenser{}, actual: Dispenser{Facing: cube.FaceUp}},
+		{name: "Geyser's obsidian", wanted: Obsidian{}, actual: Obsidian{Geyser: true}, match: true},
+		{name: "Geyser's crying obsidian", wanted: Obsidian{}, actual: Obsidian{Geyser: true, Crying: true}},
 		{name: "other block", wanted: Kelp{}, actual: SweetBerryBush{}},
 		{name: "nil wanted", actual: Kelp{}},
 		{name: "nil actual", wanted: Kelp{}},

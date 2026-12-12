@@ -183,3 +183,15 @@ func TestNewNetworkBlockRegistry_InheritedCustomBlocks(t *testing.T) {
 		t.Fatal("network registry construction mutated the default registry")
 	}
 }
+
+// A block with properties could match a state whose properties the server renamed or repeats.
+func TestRegisterNetworkBlock_RejectsProperties(t *testing.T) {
+	block := unknownBlock{BlockState: BlockState{Name: "test:network_block", Properties: map[string]any{"test:variant": int32(0)}}}
+	t.Cleanup(func() { delete(networkBlocks, block.Name) })
+	defer func() {
+		if recover() == nil {
+			t.Fatal("registered a network block with properties")
+		}
+	}()
+	RegisterNetworkBlock(block)
+}

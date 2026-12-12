@@ -111,6 +111,8 @@ func init() {
 	world.RegisterBlock(Note{})
 	world.RegisterBlock(Obsidian{Crying: true})
 	world.RegisterBlock(Obsidian{})
+	world.RegisterNetworkBlock(Obsidian{Geyser: true, Crying: true})
+	world.RegisterNetworkBlock(Obsidian{Geyser: true})
 	world.RegisterBlock(PackedIce{})
 	world.RegisterBlock(PackedMud{})
 	world.RegisterBlock(Podzol{})
