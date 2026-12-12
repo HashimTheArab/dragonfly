@@ -12,6 +12,10 @@ type Obsidian struct {
 	bassDrum
 	// Crying specifies if the block is a crying obsidian block. If true, the block is blue and emits light.
 	Crying bool
+	// Geyser specifies if the block is Geyser's own obsidian, which it shows Bedrock players in place of vanilla
+	// obsidian so that it takes as long to mine as it does on Java Edition. Only the network palettes of servers
+	// behind Geyser have it.
+	Geyser bool
 }
 
 // LightEmissionLevel ...
@@ -32,10 +36,22 @@ func (o Obsidian) EncodeItem() (name string, meta int16) {
 
 // EncodeBlock ...
 func (o Obsidian) EncodeBlock() (string, map[string]any) {
-	if o.Crying {
-		return "minecraft:crying_obsidian", nil
+	namespace := "minecraft"
+	if o.Geyser {
+		namespace = "geyser_custom"
 	}
-	return "minecraft:obsidian", nil
+	if o.Crying {
+		return namespace + ":crying_obsidian", nil
+	}
+	return namespace + ":obsidian", nil
+}
+
+// WithAmbientState copies whether other is Geyser's own obsidian, which the server decides rather than the player
+// who places it.
+func (o Obsidian) WithAmbientState(other world.Block) (world.Block, bool) {
+	b, ok := other.(Obsidian)
+	o.Geyser = b.Geyser
+	return o, ok
 }
 
 // Frame returns true if the block can form part of a nether portal frame in the dimension passed. Crying obsidian
@@ -51,7 +67,11 @@ func (o Obsidian) SupportsEndCrystal() bool {
 
 // BreakInfo ...
 func (o Obsidian) BreakInfo() BreakInfo {
-	return newBreakInfo(35, func(t item.Tool) bool {
+	hardness := 35.0
+	if o.Geyser {
+		hardness = 50
+	}
+	return newBreakInfo(hardness, func(t item.Tool) bool {
 		return t.ToolType() == item.TypePickaxe && t.HarvestLevel() >= item.ToolTierDiamond.HarvestLevel
-	}, pickaxeEffective, oneOf(o)).withBlastResistance(1200)
+	}, pickaxeEffective, oneOf(Obsidian{Crying: o.Crying})).withBlastResistance(1200)
 }

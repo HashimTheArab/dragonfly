@@ -8,11 +8,24 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
 
+// networkBlocks holds the implementations registered using RegisterNetworkBlock.
+var networkBlocks = make(map[stateHash]Block)
+
+// RegisterNetworkBlock registers the implementation of a custom block state that only exists in the palettes of
+// servers that advertise it. Registries of those palettes use it for the state. The default registry never holds it,
+// as it would shift the runtime IDs of vanilla blocks.
+// RegisterNetworkBlock must only be called while the program initialises.
+func RegisterNetworkBlock(b Block) {
+	name, properties := b.EncodeBlock()
+	networkBlocks[stateHash{name: name, properties: hashProperties(properties)}] = b
+}
+
 // NewNetworkBlockRegistry builds a finalized registry for a StartGame block palette.
 // Vanilla data-driven blocks that need a definition participate only when advertised,
 // while built-in vanilla blocks, including data-driven definitions that only add
 // components to them, always participate. Advertised custom implementations are
-// retained; other custom states come from the advertised definitions.
+// retained, as are those registered using RegisterNetworkBlock; other custom states
+// come from the advertised definitions.
 // The returned registry is independent of DefaultBlockRegistry.
 func NewNetworkBlockRegistry(entries []protocol.BlockEntry) (BlockRegistry, error) {
 	registry := NewBlockRegistry().(*BasicBlockRegistry)
@@ -50,6 +63,11 @@ func NewNetworkBlockRegistry(entries []protocol.BlockEntry) (BlockRegistry, erro
 	}
 	if err := AddCustomBlocks(registry, entries); err != nil {
 		return nil, err
+	}
+	for state, block := range networkBlocks {
+		if rid, ok := registry.stateRuntimeIDs[state]; ok {
+			registry.blocks[rid] = block
+		}
 	}
 	registry.Finalize()
 	return registry, nil
