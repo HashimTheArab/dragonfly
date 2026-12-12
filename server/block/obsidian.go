@@ -73,5 +73,5 @@ func (o Obsidian) BreakInfo() BreakInfo {
 	}
 	return newBreakInfo(hardness, func(t item.Tool) bool {
 		return t.ToolType() == item.TypePickaxe && t.HarvestLevel() >= item.ToolTierDiamond.HarvestLevel
-	}, pickaxeEffective, oneOf(o)).withBlastResistance(1200)
+	}, pickaxeEffective, oneOf(Obsidian{Crying: o.Crying})).withBlastResistance(1200)
 }

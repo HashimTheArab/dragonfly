@@ -569,9 +569,6 @@ func (br *BasicBlockRegistry) finalizeLocked() {
 	for idx, b := range br.blocks {
 		rid := uint32(idx)
 		name, properties := b.EncodeBlock()
-		if implementation, ok := networkBlocks[name]; ok && len(properties) == 0 {
-			b, br.blocks[rid] = implementation, implementation
-		}
 		h := stateHash{name: name, properties: hashProperties(properties)}
 		if name == "minecraft:air" {
 			br.airRID = rid

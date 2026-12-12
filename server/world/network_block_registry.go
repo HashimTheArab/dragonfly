@@ -64,6 +64,13 @@ func NewNetworkBlockRegistry(entries []protocol.BlockEntry) (BlockRegistry, erro
 	if err := AddCustomBlocks(registry, entries); err != nil {
 		return nil, err
 	}
+	for rid, block := range registry.blocks {
+		if state, unknown := block.(unknownBlock); unknown && len(state.Properties) == 0 {
+			if implementation, ok := networkBlocks[state.Name]; ok {
+				registry.blocks[rid] = implementation
+			}
+		}
+	}
 	registry.Finalize()
 	return registry, nil
 }

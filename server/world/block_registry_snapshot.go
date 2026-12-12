@@ -67,6 +67,9 @@ func UnmarshalBlockRegistry(data []byte) (registry BlockRegistry, err error) {
 			return nil, fmt.Errorf("invalid properties for %s", state.Name)
 		}
 		b, known := DefaultBlockRegistry.BlockByName(state.Name, state.Properties)
+		if !known && len(state.Properties) == 0 {
+			b, known = networkBlocks[state.Name]
+		}
 		if !known {
 			b = newUnknownBlock(state)
 		} else if name, properties := b.EncodeBlock(); name != state.Name || !maps.EqualFunc(properties, state.Properties, snapshotPropertyEqual) {

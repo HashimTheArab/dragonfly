@@ -3,6 +3,7 @@ package block
 import (
 	"testing"
 
+	"github.com/df-mc/dragonfly/server/block/customblock"
 	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/world"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -76,7 +77,49 @@ func TestObsidian_GeyserNetworkPaletteWithProperties(t *testing.T) {
 	}
 }
 
-// Geyser's crying obsidian defines no light emission, and both of its blocks drop the vanilla item.
+// serverObsidian is a server's own block that has the name of Geyser's obsidian.
+type serverObsidian struct{ Obsidian }
+
+var hashServerObsidian = NextHash()
+
+func (serverObsidian) EncodeBlock() (string, map[string]any) { return "geyser_custom:obsidian", nil }
+func (serverObsidian) Hash() (uint64, uint64)                { return hashServerObsidian, 0 }
+func (serverObsidian) Properties() customblock.Properties    { return customblock.Properties{Cube: true} }
+
+// A block registered under the name of Geyser's obsidian keeps its own implementation.
+func TestObsidian_GeyserKeepsRegisteredBlock(t *testing.T) {
+	local := world.NewBlockRegistry().(*world.BasicBlockRegistry)
+	local.RegisterBlock(serverObsidian{})
+	local.Finalize()
+
+	original := world.DefaultBlockRegistry
+	world.DefaultBlockRegistry = local
+	t.Cleanup(func() { world.DefaultBlockRegistry = original })
+	network, err := world.NewNetworkBlockRegistry([]protocol.BlockEntry{{Name: "geyser_custom:obsidian"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := world.MarshalBlockRegistry(network)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := world.UnmarshalBlockRegistry(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, registry := range map[string]world.BlockRegistry{"local": local, "network": network, "snapshot": restored} {
+		b, ok := registry.BlockByName("geyser_custom:obsidian", nil)
+		if !ok || b != (serverObsidian{}) {
+			t.Errorf("%s: decoded as %#v, want the registered block", name, b)
+			continue
+		}
+		if got, _ := registry.BlockByRuntimeID(registry.BlockRuntimeID(serverObsidian{})); got != b {
+			t.Errorf("%s: runtime ID of the registered block decoded as %#v", name, got)
+		}
+	}
+}
+
+// Geyser's crying obsidian defines no light emission, and both of its blocks drop the vanilla block.
 func TestObsidian_GeyserLightAndDrops(t *testing.T) {
 	for _, crying := range []bool{false, true} {
 		geyser, vanilla := Obsidian{Crying: crying, Geyser: true}, Obsidian{Crying: crying}
@@ -84,8 +127,8 @@ func TestObsidian_GeyserLightAndDrops(t *testing.T) {
 			t.Errorf("crying %t: light level = %d, want 0", crying, light)
 		}
 		drops := geyser.BreakInfo().Drops(item.ToolNone{}, nil)
-		if len(drops) != 1 || !drops[0].Comparable(item.NewStack(vanilla, 1)) {
-			t.Errorf("crying %t: drops = %v, want the vanilla item", crying, drops)
+		if len(drops) != 1 || drops[0].Item() != vanilla {
+			t.Errorf("crying %t: drops = %v, want the vanilla block", crying, drops)
 		}
 	}
 	if light := (Obsidian{Crying: true}).LightEmissionLevel(); light != 10 {
