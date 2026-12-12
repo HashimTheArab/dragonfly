@@ -36,14 +36,15 @@ func (o Obsidian) EncodeItem() (name string, meta int16) {
 
 // EncodeBlock ...
 func (o Obsidian) EncodeBlock() (string, map[string]any) {
-	namespace := "minecraft"
-	if o.Geyser {
-		namespace = "geyser_custom"
+	switch {
+	case o.Geyser && o.Crying:
+		return "geyser_custom:crying_obsidian", nil
+	case o.Geyser:
+		return "geyser_custom:obsidian", nil
+	case o.Crying:
+		return "minecraft:crying_obsidian", nil
 	}
-	if o.Crying {
-		return namespace + ":crying_obsidian", nil
-	}
-	return namespace + ":obsidian", nil
+	return "minecraft:obsidian", nil
 }
 
 // WithAmbientState copies whether other is Geyser's own obsidian, which the server decides rather than the player
