@@ -14,13 +14,13 @@ type Obsidian struct {
 	Crying bool
 	// Geyser specifies if the block is Geyser's own obsidian, which it shows Bedrock players in place of vanilla
 	// obsidian so that it takes as long to mine as it does on Java Edition. Only the network palettes of servers
-	// behind Geyser have it.
+	// behind Geyser have it. Unlike the vanilla block, Geyser's crying obsidian does not emit light.
 	Geyser bool
 }
 
 // LightEmissionLevel ...
 func (o Obsidian) LightEmissionLevel() uint8 {
-	if o.Crying {
+	if o.Crying && !o.Geyser {
 		return 10
 	}
 	return 0
@@ -73,5 +73,5 @@ func (o Obsidian) BreakInfo() BreakInfo {
 	}
 	return newBreakInfo(hardness, func(t item.Tool) bool {
 		return t.ToolType() == item.TypePickaxe && t.HarvestLevel() >= item.ToolTierDiamond.HarvestLevel
-	}, pickaxeEffective, oneOf(Obsidian{Crying: o.Crying})).withBlastResistance(1200)
+	}, pickaxeEffective, oneOf(o)).withBlastResistance(1200)
 }

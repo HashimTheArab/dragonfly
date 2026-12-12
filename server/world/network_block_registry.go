@@ -8,24 +8,24 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
 
-// networkBlocks holds the implementations registered using RegisterNetworkBlock.
-var networkBlocks = make(map[stateHash]Block)
+// networkBlocks holds the implementations registered using RegisterNetworkBlock by name.
+var networkBlocks = make(map[string]Block)
 
-// RegisterNetworkBlock registers the implementation of a custom block state that only exists in the palettes of
-// servers that advertise it. Registries of those palettes use it for the state. The default registry never holds it,
-// as it would shift the runtime IDs of vanilla blocks.
-// RegisterNetworkBlock must only be called while the program initialises.
+// RegisterNetworkBlock registers the implementation of a custom block that only exists in palettes advertising it,
+// never in the default registry. It must be called during initialisation and panics if the block has properties.
 func RegisterNetworkBlock(b Block) {
 	name, properties := b.EncodeBlock()
-	networkBlocks[stateHash{name: name, properties: hashProperties(properties)}] = b
+	if len(properties) != 0 {
+		panic("network block " + name + " has properties")
+	}
+	networkBlocks[name] = b
 }
 
 // NewNetworkBlockRegistry builds a finalized registry for a StartGame block palette.
 // Vanilla data-driven blocks that need a definition participate only when advertised,
 // while built-in vanilla blocks, including data-driven definitions that only add
 // components to them, always participate. Advertised custom implementations are
-// retained, as are those registered using RegisterNetworkBlock; other custom states
-// come from the advertised definitions.
+// retained; other custom states come from the advertised definitions.
 // The returned registry is independent of DefaultBlockRegistry.
 func NewNetworkBlockRegistry(entries []protocol.BlockEntry) (BlockRegistry, error) {
 	registry := NewBlockRegistry().(*BasicBlockRegistry)
@@ -63,11 +63,6 @@ func NewNetworkBlockRegistry(entries []protocol.BlockEntry) (BlockRegistry, erro
 	}
 	if err := AddCustomBlocks(registry, entries); err != nil {
 		return nil, err
-	}
-	for state, block := range networkBlocks {
-		if rid, ok := registry.stateRuntimeIDs[state]; ok {
-			registry.blocks[rid] = block
-		}
 	}
 	registry.Finalize()
 	return registry, nil
