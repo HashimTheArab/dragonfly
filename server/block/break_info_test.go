@@ -72,6 +72,20 @@ func TestBreakDuration(t *testing.T) {
 			wantTicks: 27,
 		},
 		{
+			// A vanilla server refuses to break dirt by hand with Haste II before 11 ticks of progress, though
+			// the client expects it to break in 8.
+			name:      "the server applies haste to the mining speed only",
+			block:     block.Dirt{},
+			ctx:       block.BreakContext{HasteLevel: 2, ServerAuthoritative: true},
+			wantTicks: 11,
+		},
+		{
+			name:      "the server applies conduit power to the mining speed only",
+			block:     block.Dirt{},
+			ctx:       block.BreakContext{ConduitPowerLevel: 2, ServerAuthoritative: true},
+			wantTicks: 11,
+		},
+		{
 			name:      "airborne penalty before rounding",
 			block:     block.Stone{},
 			stack:     diamondPick,
