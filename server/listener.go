@@ -292,6 +292,9 @@ func (nc NetherNetConfig) Listener(conf Config) (Listener, error) {
 	if ports := nc.UDPPorts; ports.Min != 0 && ports.Min == ports.Max {
 		mux, err := ice.NewMultiUDPMuxFromPort(int(ports.Min))
 		if err != nil {
+			if mux != nil {
+				_ = mux.Close()
+			}
 			return nil, fmt.Errorf("allocate UDP mux: %w", err)
 		}
 		deferred.deferClose(mux.Close)
