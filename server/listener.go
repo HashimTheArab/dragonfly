@@ -22,8 +22,8 @@ import (
 	"github.com/df-mc/dragonfly/server/session"
 	"github.com/df-mc/go-nethernet"
 	"github.com/df-mc/go-nethernet/endpoint"
-	"github.com/pion/ice/v4"
-	"github.com/pion/webrtc/v4"
+	"github.com/pion/ice/v5"
+	"github.com/pion/webrtc/v5"
 	"github.com/sandertv/gophertunnel/minecraft"
 )
 
