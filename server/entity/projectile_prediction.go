@@ -127,8 +127,8 @@ func PredictProjectileLanding(src world.BlockSource, available func(cube.Pos) bo
 	for range maxTicks {
 		end := pos.Add(motion)
 		from, to := projectileVec64(pos), projectileVec64(end)
-		var hit trace.Result
-		known, reach := true, math.Inf(1)
+		var hit trace.BlockResult
+		found, known, reach := false, true, math.Inf(1)
 		if mgl64.FloatEqual(to.Sub(from).LenSqr(), 0) {
 			// A vertical throw may have a stationary tick at its apex. Do not
 			// stop its flight before gravity starts its descent.
@@ -152,24 +152,29 @@ func PredictProjectileLanding(src world.BlockSource, available func(cube.Pos) bo
 					return false
 				}
 				if result, ok := trace.BlockIntercept(cell, src, src.Block(cell), from, to); ok {
-					hit = result
+					hit, found = result, true
 					return false
 				}
 				return true
 			})
 		}
-		obstacle := false
+		point, face, obstacle := hit.Position(), hit.Face(), false
+		if found {
+			reach = point.Sub(from).LenSqr()
+		}
 		for _, box := range obstacles {
 			if result, ok := trace.BBoxIntercept(box, from, to); ok {
-				if distance := result.Position().Sub(from).LenSqr(); distance < reach && (hit == nil || distance < hit.Position().Sub(from).LenSqr()) {
-					hit, obstacle = result, true
+				if distance := result.Position().Sub(from).LenSqr(); distance < reach {
+					reach, point, face, found, obstacle = distance, result.Position(), result.Face(), true, true
 				}
 			}
 		}
-		if hit != nil {
-			point := hit.Position()
-			block, _ := hit.(trace.BlockResult)
-			return ProjectilePrediction{Position: mgl64.Vec3{float64(float32(point[0])), float64(float32(point[1])), float64(float32(point[2]))}, Block: block.BlockPosition(), Face: hit.Face(), Hit: true, Obstacle: obstacle}, true
+		if found {
+			prediction := ProjectilePrediction{Position: mgl64.Vec3{float64(float32(point[0])), float64(float32(point[1])), float64(float32(point[2]))}, Face: face, Hit: true, Obstacle: obstacle}
+			if !obstacle {
+				prediction.Block = hit.BlockPosition()
+			}
+			return prediction, true
 		}
 		if !known {
 			return ProjectilePrediction{Position: from}, advanced

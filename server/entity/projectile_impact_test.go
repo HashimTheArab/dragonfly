@@ -5,6 +5,7 @@ import (
 
 	"github.com/df-mc/dragonfly/server/block"
 	"github.com/df-mc/dragonfly/server/block/cube"
+	"github.com/df-mc/dragonfly/server/block/cube/trace"
 	"github.com/go-gl/mathgl/mgl64"
 )
 
@@ -46,5 +47,23 @@ func TestPredictProjectileLanding_Obstacles(t *testing.T) {
 				t.Fatalf("impact = %+v, %t; want obstacle %t at %v", got, ok, tt.obstacle, tt.want)
 			}
 		})
+	}
+}
+
+func TestPredictProjectileLanding_BlockHitAllocations(t *testing.T) {
+	wall := cube.Pos{0, 1, 3}
+	blocks := pearlPredictionBlocks{wall: block.Stone{}}
+	available := func(cube.Pos) bool { return true }
+	start, end := mgl64.Vec3{0.5, 1.5, 0.5}, mgl64.Vec3{0.5, 1.5, 4}
+	intercept := testing.AllocsPerRun(100, func() {
+		trace.BlockIntercept(wall, blocks, blocks.Block(wall), start, end)
+	})
+	for _, obstacles := range [][]cube.BBox{nil, {cube.Box(5, 1, 0, 6, 2, 1)}} {
+		got := testing.AllocsPerRun(100, func() {
+			PredictProjectileLanding(blocks, available, start, mgl64.Vec3{0, 0, 1}, ProjectilePhysics{}, 40, obstacles...)
+		})
+		if got != intercept {
+			t.Fatalf("%d obstacles: prediction allocates %v times, the block intercept %v", len(obstacles), got, intercept)
+		}
 	}
 }
