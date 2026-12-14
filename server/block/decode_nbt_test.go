@@ -25,6 +25,13 @@ func TestDecodeNBT_IgnoresInvalidValues(t *testing.T) {
 			want: block.Bed{},
 		},
 		{
+			name: "bed colour out of range keeps item colour",
+			got: func() any {
+				return block.Bed{Colour: item.ColourBlue()}.DecodeNBT(map[string]any{"color": uint8(17)})
+			},
+			want: block.Bed{Colour: item.ColourBlue()},
+		},
+		{
 			name: "beacon lasting effects",
 			got: func() any {
 				return block.Beacon{}.DecodeNBT(map[string]any{"Primary": int32(1), "Secondary": int32(1)})
