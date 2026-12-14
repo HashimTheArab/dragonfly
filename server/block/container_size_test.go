@@ -77,6 +77,26 @@ func TestOpensContainerOnUse(t *testing.T) {
 	}
 }
 
+func TestOpensContainerOnUse_RegisteredContainerStates(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	seen := map[string]bool{}
+	for _, b := range world.Blocks() {
+		name, _ := b.EncodeBlock()
+		if name != crafterName && !IsPairedContainerName(name) {
+			continue
+		}
+		seen[name] = true
+		if !OpensContainerOnUse(b, false, item.Stack{}) {
+			t.Errorf("%s state %#v does not open its container", name, b)
+		}
+	}
+	for _, name := range []string{"minecraft:trapped_chest", "minecraft:copper_chest", "minecraft:crafter"} {
+		if !seen[name] {
+			t.Errorf("no registered state named %s", name)
+		}
+	}
+}
+
 func TestIsValidPairedContainerAt(t *testing.T) {
 	pos, pair := cube.Pos{1, 64, 1}, cube.Pos{2, 64, 1}
 	source := pairedContainerSource{
