@@ -256,9 +256,7 @@ func (b Bed) EncodeNBT() map[string]interface{} {
 
 // DecodeNBT ...
 func (b Bed) DecodeNBT(data map[string]interface{}) interface{} {
-	if c := int(nbtconv.Uint8(data, "color")); c < len(item.Colours()) {
-		b.Colour = item.Colours()[c]
-	}
+	b.Colour = item.Colours()[nbtconv.Uint8(data, "color")&0xf]
 	return b
 }
 
