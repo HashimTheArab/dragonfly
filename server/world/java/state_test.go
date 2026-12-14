@@ -62,6 +62,33 @@ func TestLegacy(t *testing.T) {
 	}
 }
 
+// TestLegacy_ReadsUnsavedMetadataLikeOldJava resolves metadata that worlds never
+// saved but schematic tools wrote, the way Java 1.12's getStateFromMeta read it.
+func TestLegacy_ReadsUnsavedMetadataLikeOldJava(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	for _, test := range []struct {
+		id         uint16
+		meta, want uint8
+	}{
+		{54, 0, 2}, {54, 1, 2}, {54, 9, 3}, {146, 0, 2}, {130, 1, 2},
+		{61, 0, 2}, {62, 0, 2}, {65, 0, 2}, {68, 1, 2}, {177, 0, 2}, {177, 11, 5},
+		{50, 0, 5}, {50, 6, 5}, {75, 0, 5}, {76, 15, 5},
+		{90, 0, 1}, {90, 6, 2},
+	} {
+		got, err := Legacy(world.DefaultBlockRegistry, test.id, test.meta)
+		if err != nil {
+			t.Fatalf("%d:%d: %v", test.id, test.meta, err)
+		}
+		want, err := Legacy(world.DefaultBlockRegistry, test.id, test.want)
+		if err != nil {
+			t.Fatalf("%d:%d: %v", test.id, test.want, err)
+		}
+		if got.Name != want.Name || !maps.Equal(got.Properties, want.Properties) {
+			t.Errorf("%d:%d = %+v, want %d:%d = %+v", test.id, test.meta, got, test.id, test.want, want)
+		}
+	}
+}
+
 // TestLegacy_MigratesPreFlatteningProperties converts the property syntax the
 // legacy table still records for cauldrons and walls.
 func TestLegacy_MigratesPreFlatteningProperties(t *testing.T) {
