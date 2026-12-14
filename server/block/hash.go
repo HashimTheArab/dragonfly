@@ -895,7 +895,7 @@ func (o Observer) Hash() (uint64, uint64) {
 }
 
 func (o Obsidian) Hash() (uint64, uint64) {
-	return hashObsidian, uint64(boolByte(o.Crying))
+	return hashObsidian, uint64(boolByte(o.Crying)) | uint64(boolByte(o.Geyser))<<1
 }
 
 func (PackedIce) Hash() (uint64, uint64) {
