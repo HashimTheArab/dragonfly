@@ -8,6 +8,19 @@ import (
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
 
+// networkBlocks holds the implementations registered using RegisterNetworkBlock by name.
+var networkBlocks = make(map[string]Block)
+
+// RegisterNetworkBlock registers the implementation of a custom block that only exists in palettes advertising it,
+// never in the default registry. It must be called during initialisation and panics if the block has properties.
+func RegisterNetworkBlock(b Block) {
+	name, properties := b.EncodeBlock()
+	if len(properties) != 0 {
+		panic("network block " + name + " has properties")
+	}
+	networkBlocks[name] = b
+}
+
 // NewNetworkBlockRegistry builds a finalized registry for a StartGame block palette.
 // Vanilla data-driven blocks that need a definition participate only when advertised,
 // while built-in vanilla blocks, including data-driven definitions that only add
@@ -50,6 +63,13 @@ func NewNetworkBlockRegistry(entries []protocol.BlockEntry) (BlockRegistry, erro
 	}
 	if err := AddCustomBlocks(registry, entries); err != nil {
 		return nil, err
+	}
+	for rid, block := range registry.blocks {
+		if state, unknown := block.(unknownBlock); unknown && len(state.Properties) == 0 {
+			if implementation, ok := networkBlocks[state.Name]; ok {
+				registry.blocks[rid] = implementation
+			}
+		}
 	}
 	registry.Finalize()
 	return registry, nil
