@@ -136,10 +136,19 @@ func PredictProjectileLanding(src world.BlockSource, available func(cube.Pos) bo
 		} else {
 			trace.TraverseBlocks(from, to, func(cell cube.Pos) bool {
 				if !available(cell) {
-					known, reach = false, 0
-					if entry, ok := trace.BBoxIntercept(cube.Box(0, 0, 0, 1, 1, 1).Translate(cell.Vec3()), from, to); ok && cell != cube.PosFromVec3(from) {
-						reach = entry.Position().Sub(from).LenSqr()
+					known = false
+					dir, entry, point := to.Sub(from), 0.0, from
+					for axis := range dir {
+						face := float64(cell[axis])
+						if dir[axis] < 0 {
+							face++
+						}
+						if t := (face - from[axis]) / dir[axis]; dir[axis] != 0 && t > entry {
+							entry, point = t, from.Add(dir.Mul(t))
+							point[axis] = face
+						}
 					}
+					reach = point.Sub(from).LenSqr()
 					return false
 				}
 				if result, ok := trace.BlockIntercept(cell, src, src.Block(cell), from, to); ok {
@@ -152,7 +161,7 @@ func PredictProjectileLanding(src world.BlockSource, available func(cube.Pos) bo
 		obstacle := false
 		for _, box := range obstacles {
 			if result, ok := trace.BBoxIntercept(box, from, to); ok {
-				if distance := result.Position().Sub(from).LenSqr(); distance <= reach && (hit == nil || distance < hit.Position().Sub(from).LenSqr()) {
+				if distance := result.Position().Sub(from).LenSqr(); distance < reach && (hit == nil || distance < hit.Position().Sub(from).LenSqr()) {
 					hit, obstacle = result, true
 				}
 			}
