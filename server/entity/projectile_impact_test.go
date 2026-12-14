@@ -20,17 +20,22 @@ func TestPredictProjectileLanding_Obstacles(t *testing.T) {
 		gravity   float64
 		obstacles []cube.BBox
 		obstacle  bool
+		unknownZ  int
+		miss      bool
 		want      mgl64.Vec3
 	}{
 		{name: "obstacle in the path", blocks: pearlPredictionBlocks{{0, 1, 6}: block.Stone{}}, velocity: mgl64.Vec3{0, 0, 1}, obstacles: []cube.BBox{cube.Box(0, 1, 2.25, 1, 2, 3)}, obstacle: true, want: mgl64.Vec3{0.5, 1.5, 2.25}},
 		{name: "block before the obstacle", blocks: pearlPredictionBlocks{{0, 1, 3}: block.Stone{}}, velocity: mgl64.Vec3{0, 0, 1}, obstacles: []cube.BBox{cube.Box(0, 1, 4, 1, 2, 5)}, want: mgl64.Vec3{0.5, 1.5, 3}},
 		{name: "obstacle before a block within one tick", blocks: pearlPredictionBlocks{{0, 1, 4}: block.Stone{}}, velocity: mgl64.Vec3{0, 0, 4}, obstacles: []cube.BBox{cube.Box(0, 1, 2.5, 1, 2, 3)}, obstacle: true, want: mgl64.Vec3{0.5, 1.5, 2.5}},
 		{name: "nearer of two obstacles", blocks: pearlPredictionBlocks{}, velocity: mgl64.Vec3{0, 0, 4}, obstacles: []cube.BBox{cube.Box(0, 1, 3, 1, 2, 3.5), cube.Box(0, 1, 2, 1, 2, 2.5)}, obstacle: true, want: mgl64.Vec3{0.5, 1.5, 2}},
+		{name: "obstacle before unknown terrain within one tick", blocks: pearlPredictionBlocks{}, velocity: mgl64.Vec3{0, 0, 4}, obstacles: []cube.BBox{cube.Box(0, 1, 2.5, 1, 2, 3)}, unknownZ: 4, obstacle: true, want: mgl64.Vec3{0.5, 1.5, 2.5}},
+		{name: "obstacle inside unknown terrain", blocks: pearlPredictionBlocks{}, velocity: mgl64.Vec3{0, 0, 4}, obstacles: []cube.BBox{cube.Box(0, 1, 4.25, 1, 2, 5)}, unknownZ: 4, miss: true, want: mgl64.Vec3{0.5, 1.5, 0.5}},
 		{name: "arc over an obstacle below its chord", blocks: floor, velocity: mgl64.Vec3{0, 1, 1}, gravity: 0.25, obstacles: []cube.BBox{cube.Box(0, 1, 4, 1, 2.5, 5)}, want: mgl64.Vec3{0.5, 1, 9.9}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := PredictProjectileLanding(tt.blocks, func(cube.Pos) bool { return true }, mgl64.Vec3{0.5, 1.5, 0.5}, tt.velocity, ProjectilePhysics{Gravity: tt.gravity}, 40, tt.obstacles...)
-			if !ok || !got.Hit || got.Obstacle != tt.obstacle || got.Position.Sub(tt.want).Len() > 1e-6 {
+			available := func(pos cube.Pos) bool { return tt.unknownZ == 0 || pos[2] < tt.unknownZ }
+			got, ok := PredictProjectileLanding(tt.blocks, available, mgl64.Vec3{0.5, 1.5, 0.5}, tt.velocity, ProjectilePhysics{Gravity: tt.gravity}, 40, tt.obstacles...)
+			if ok == tt.miss || got.Hit == tt.miss || got.Obstacle != tt.obstacle || got.Position.Sub(tt.want).Len() > 1e-6 {
 				t.Fatalf("impact = %+v, %t; want obstacle %t at %v", got, ok, tt.obstacle, tt.want)
 			}
 		})
