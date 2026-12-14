@@ -1,0 +1,38 @@
+package entity
+
+import (
+	"testing"
+
+	"github.com/df-mc/dragonfly/server/block"
+	"github.com/df-mc/dragonfly/server/block/cube"
+	"github.com/go-gl/mathgl/mgl64"
+)
+
+func TestPredictProjectileImpact_Obstacles(t *testing.T) {
+	floor := pearlPredictionBlocks{}
+	for z := 0; z <= 16; z++ {
+		floor[cube.Pos{0, 0, z}] = block.Stone{}
+	}
+	for _, tt := range []struct {
+		name      string
+		blocks    pearlPredictionBlocks
+		velocity  mgl64.Vec3
+		gravity   float64
+		obstacles []cube.BBox
+		obstacle  bool
+		want      mgl64.Vec3
+	}{
+		{name: "obstacle in the path", blocks: pearlPredictionBlocks{{0, 1, 6}: block.Stone{}}, velocity: mgl64.Vec3{0, 0, 1}, obstacles: []cube.BBox{cube.Box(0, 1, 2.25, 1, 2, 3)}, obstacle: true, want: mgl64.Vec3{0.5, 1.5, 2.25}},
+		{name: "block before the obstacle", blocks: pearlPredictionBlocks{{0, 1, 3}: block.Stone{}}, velocity: mgl64.Vec3{0, 0, 1}, obstacles: []cube.BBox{cube.Box(0, 1, 4, 1, 2, 5)}, want: mgl64.Vec3{0.5, 1.5, 3}},
+		{name: "obstacle before a block within one tick", blocks: pearlPredictionBlocks{{0, 1, 4}: block.Stone{}}, velocity: mgl64.Vec3{0, 0, 4}, obstacles: []cube.BBox{cube.Box(0, 1, 2.5, 1, 2, 3)}, obstacle: true, want: mgl64.Vec3{0.5, 1.5, 2.5}},
+		{name: "nearer of two obstacles", blocks: pearlPredictionBlocks{}, velocity: mgl64.Vec3{0, 0, 4}, obstacles: []cube.BBox{cube.Box(0, 1, 3, 1, 2, 3.5), cube.Box(0, 1, 2, 1, 2, 2.5)}, obstacle: true, want: mgl64.Vec3{0.5, 1.5, 2}},
+		{name: "arc over an obstacle below its chord", blocks: floor, velocity: mgl64.Vec3{0, 1, 1}, gravity: 0.25, obstacles: []cube.BBox{cube.Box(0, 1, 4, 1, 2.5, 5)}, want: mgl64.Vec3{0.5, 1, 9.9}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := PredictProjectileImpact(tt.blocks, func(cube.Pos) bool { return true }, mgl64.Vec3{0.5, 1.5, 0.5}, tt.velocity, ProjectilePhysics{Gravity: tt.gravity}, 40, tt.obstacles)
+			if !ok || !got.Hit || got.Obstacle != tt.obstacle || got.Position.Sub(tt.want).Len() > 1e-6 {
+				t.Fatalf("impact = %+v, %t; want obstacle %t at %v", got, ok, tt.obstacle, tt.want)
+			}
+		})
+	}
+}
