@@ -89,6 +89,8 @@ type ProjectilePrediction struct {
 	Block    cube.Pos
 	Face     cube.Face
 	Hit      bool
+	// Obstacle is true when the hit is on an obstacle box; Block is then undefined.
+	Obstacle bool
 }
 
 // PredictProjectileLanding predicts the first block hit of a projectile.
@@ -101,8 +103,9 @@ type ProjectilePrediction struct {
 // Its zero value uses the current velocity before applying the following tick's
 // forces, matching Bedrock Dedicated Server projectiles.
 // Position, velocity, and per-tick forces use Bedrock's single precision.
-// Moving entities are intentionally outside this block-only prediction.
-func PredictProjectileLanding(src world.BlockSource, available func(cube.Pos) bool, start, velocity mgl64.Vec3, physics ProjectilePhysics, maxTicks int) (ProjectilePrediction, bool) {
+// Obstacles are world-space boxes, such as entity bodies, that stop the flight
+// as blocks do; the flight stops at whichever it reaches first.
+func PredictProjectileLanding(src world.BlockSource, available func(cube.Pos) bool, start, velocity mgl64.Vec3, physics ProjectilePhysics, maxTicks int, obstacles ...cube.BBox) (ProjectilePrediction, bool) {
 	gravity, drag := physics.Gravity, physics.Drag
 	if src == nil || available == nil || maxTicks <= 0 || !projectileFinite32(gravity) || !projectileFinite32(drag) || gravity < 0 || drag < 0 || drag >= 1 {
 		return ProjectilePrediction{}, false
@@ -125,7 +128,7 @@ func PredictProjectileLanding(src world.BlockSource, available func(cube.Pos) bo
 		end := pos.Add(motion)
 		from, to := projectileVec64(pos), projectileVec64(end)
 		var hit trace.BlockResult
-		found, known := false, true
+		found, known, reach := false, true, math.Inf(1)
 		if mgl64.FloatEqual(to.Sub(from).LenSqr(), 0) {
 			// A vertical throw may have a stationary tick at its apex. Do not
 			// stop its flight before gravity starts its descent.
@@ -134,6 +137,18 @@ func PredictProjectileLanding(src world.BlockSource, available func(cube.Pos) bo
 			trace.TraverseBlocks(from, to, func(cell cube.Pos) bool {
 				if !available(cell) {
 					known = false
+					dir, entry, point := to.Sub(from), 0.0, from
+					for axis := range dir {
+						face := float64(cell[axis])
+						if dir[axis] < 0 {
+							face++
+						}
+						if t := (face - from[axis]) / dir[axis]; dir[axis] != 0 && t > entry {
+							entry, point = t, from.Add(dir.Mul(t))
+							point[axis] = face
+						}
+					}
+					reach = point.Sub(from).LenSqr()
 					return false
 				}
 				if result, ok := trace.BlockIntercept(cell, src, src.Block(cell), from, to); ok {
@@ -143,12 +158,26 @@ func PredictProjectileLanding(src world.BlockSource, available func(cube.Pos) bo
 				return true
 			})
 		}
-		if !known {
-			return ProjectilePrediction{Position: from}, advanced
+		point, face, obstacle := hit.Position(), hit.Face(), false
+		if found {
+			reach = point.Sub(from).LenSqr()
+		}
+		for _, box := range obstacles {
+			if result, ok := trace.BBoxIntercept(box, from, to); ok {
+				if distance := result.Position().Sub(from).LenSqr(); distance < reach {
+					reach, point, face, found, obstacle = distance, result.Position(), result.Face(), true, true
+				}
+			}
 		}
 		if found {
-			point := hit.Position()
-			return ProjectilePrediction{Position: mgl64.Vec3{float64(float32(point[0])), float64(float32(point[1])), float64(float32(point[2]))}, Block: hit.BlockPosition(), Face: hit.Face(), Hit: true}, true
+			prediction := ProjectilePrediction{Position: mgl64.Vec3{float64(float32(point[0])), float64(float32(point[1])), float64(float32(point[2]))}, Face: face, Hit: true, Obstacle: obstacle}
+			if !obstacle {
+				prediction.Block = hit.BlockPosition()
+			}
+			return prediction, true
+		}
+		if !known {
+			return ProjectilePrediction{Position: from}, advanced
 		}
 		pos = end
 		advanced = true
