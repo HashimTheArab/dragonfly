@@ -8,7 +8,7 @@ import (
 	"github.com/go-gl/mathgl/mgl64"
 )
 
-func TestPredictProjectileImpact_Obstacles(t *testing.T) {
+func TestPredictProjectileLanding_Obstacles(t *testing.T) {
 	floor := pearlPredictionBlocks{}
 	for z := 0; z <= 16; z++ {
 		floor[cube.Pos{0, 0, z}] = block.Stone{}
@@ -29,7 +29,7 @@ func TestPredictProjectileImpact_Obstacles(t *testing.T) {
 		{name: "arc over an obstacle below its chord", blocks: floor, velocity: mgl64.Vec3{0, 1, 1}, gravity: 0.25, obstacles: []cube.BBox{cube.Box(0, 1, 4, 1, 2.5, 5)}, want: mgl64.Vec3{0.5, 1, 9.9}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := PredictProjectileImpact(tt.blocks, func(cube.Pos) bool { return true }, mgl64.Vec3{0.5, 1.5, 0.5}, tt.velocity, ProjectilePhysics{Gravity: tt.gravity}, 40, tt.obstacles)
+			got, ok := PredictProjectileLanding(tt.blocks, func(cube.Pos) bool { return true }, mgl64.Vec3{0.5, 1.5, 0.5}, tt.velocity, ProjectilePhysics{Gravity: tt.gravity}, 40, tt.obstacles...)
 			if !ok || !got.Hit || got.Obstacle != tt.obstacle || got.Position.Sub(tt.want).Len() > 1e-6 {
 				t.Fatalf("impact = %+v, %t; want obstacle %t at %v", got, ok, tt.obstacle, tt.want)
 			}

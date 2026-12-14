@@ -84,13 +84,12 @@ type ProjectilePhysics struct {
 // ProjectilePrediction is the first block hit of a projectile, or the
 // last position reached before its flight leaves available terrain or its tick
 // budget. Hit is false for the latter case; Block and Face are then undefined.
-// Obstacle is true when the hit is on an obstacle box rather than a block;
-// Block is then undefined.
 type ProjectilePrediction struct {
 	Position mgl64.Vec3
 	Block    cube.Pos
 	Face     cube.Face
 	Hit      bool
+	// Obstacle is true when the hit is on an obstacle box; Block is then undefined.
 	Obstacle bool
 }
 
@@ -104,18 +103,9 @@ type ProjectilePrediction struct {
 // Its zero value uses the current velocity before applying the following tick's
 // forces, matching Bedrock Dedicated Server projectiles.
 // Position, velocity, and per-tick forces use Bedrock's single precision.
-// Moving entities are intentionally outside this block-only prediction; see
-// PredictProjectileImpact.
-func PredictProjectileLanding(src world.BlockSource, available func(cube.Pos) bool, start, velocity mgl64.Vec3, physics ProjectilePhysics, maxTicks int) (ProjectilePrediction, bool) {
-	return PredictProjectileImpact(src, available, start, velocity, physics, maxTicks, nil)
-}
-
-// PredictProjectileImpact is PredictProjectileLanding with obstacles: boxes in
-// world space that stop the projectile as blocks do, such as the bodies of
-// entities where they stand at the throw. The flight stops at whichever of a
-// block or an obstacle it reaches first. An obstacle the flight would reach only
-// after leaving available terrain is not reported.
-func PredictProjectileImpact(src world.BlockSource, available func(cube.Pos) bool, start, velocity mgl64.Vec3, physics ProjectilePhysics, maxTicks int, obstacles []cube.BBox) (ProjectilePrediction, bool) {
+// Obstacles are world-space boxes, such as entity bodies, that stop the flight
+// as blocks do; the flight stops at whichever it reaches first.
+func PredictProjectileLanding(src world.BlockSource, available func(cube.Pos) bool, start, velocity mgl64.Vec3, physics ProjectilePhysics, maxTicks int, obstacles ...cube.BBox) (ProjectilePrediction, bool) {
 	gravity, drag := physics.Gravity, physics.Drag
 	if src == nil || available == nil || maxTicks <= 0 || !projectileFinite32(gravity) || !projectileFinite32(drag) || gravity < 0 || drag < 0 || drag >= 1 {
 		return ProjectilePrediction{}, false
@@ -137,8 +127,8 @@ func PredictProjectileImpact(src world.BlockSource, available func(cube.Pos) boo
 	for range maxTicks {
 		end := pos.Add(motion)
 		from, to := projectileVec64(pos), projectileVec64(end)
-		var hit trace.BlockResult
-		found, known := false, true
+		var hit trace.Result
+		known := true
 		if mgl64.FloatEqual(to.Sub(from).LenSqr(), 0) {
 			// A vertical throw may have a stationary tick at its apex. Do not
 			// stop its flight before gravity starts its descent.
@@ -150,7 +140,7 @@ func PredictProjectileImpact(src world.BlockSource, available func(cube.Pos) boo
 					return false
 				}
 				if result, ok := trace.BlockIntercept(cell, src, src.Block(cell), from, to); ok {
-					hit, found = result, true
+					hit = result
 					return false
 				}
 				return true
@@ -159,32 +149,22 @@ func PredictProjectileImpact(src world.BlockSource, available func(cube.Pos) boo
 		if !known {
 			return ProjectilePrediction{Position: from}, advanced
 		}
-		if obstacle, ok := projectileObstacleHit(obstacles, from, to); ok && (!found || obstacle.Position().Sub(from).LenSqr() < hit.Position().Sub(from).LenSqr()) {
-			point := obstacle.Position()
-			return ProjectilePrediction{Position: mgl64.Vec3{float64(float32(point[0])), float64(float32(point[1])), float64(float32(point[2]))}, Face: obstacle.Face(), Hit: true, Obstacle: true}, true
+		obstacle := false
+		for _, box := range obstacles {
+			if result, ok := trace.BBoxIntercept(box, from, to); ok && (hit == nil || result.Position().Sub(from).LenSqr() < hit.Position().Sub(from).LenSqr()) {
+				hit, obstacle = result, true
+			}
 		}
-		if found {
+		if hit != nil {
 			point := hit.Position()
-			return ProjectilePrediction{Position: mgl64.Vec3{float64(float32(point[0])), float64(float32(point[1])), float64(float32(point[2]))}, Block: hit.BlockPosition(), Face: hit.Face(), Hit: true}, true
+			block, _ := hit.(trace.BlockResult)
+			return ProjectilePrediction{Position: mgl64.Vec3{float64(float32(point[0])), float64(float32(point[1])), float64(float32(point[2]))}, Block: block.BlockPosition(), Face: hit.Face(), Hit: true, Obstacle: obstacle}, true
 		}
 		pos = end
 		advanced = true
 		motion = projectileNextVelocity(motion, inertia, gravity32)
 	}
 	return ProjectilePrediction{Position: projectileVec64(pos)}, advanced
-}
-
-// projectileObstacleHit returns the obstacle hit nearest to from on the
-// segment from from to to.
-func projectileObstacleHit(obstacles []cube.BBox, from, to mgl64.Vec3) (trace.BBoxResult, bool) {
-	var nearest trace.BBoxResult
-	found := false
-	for _, box := range obstacles {
-		if result, ok := trace.BBoxIntercept(box, from, to); ok && (!found || result.Position().Sub(from).LenSqr() < nearest.Position().Sub(from).LenSqr()) {
-			nearest, found = result, true
-		}
-	}
-	return nearest, found
 }
 
 // ResumeProjectileFlight locates a projectile partway through the flight
