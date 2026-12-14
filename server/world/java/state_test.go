@@ -63,7 +63,7 @@ func TestLegacy(t *testing.T) {
 }
 
 // TestLegacy_ReadsUnsavedMetadataLikeOldJava resolves metadata that worlds never
-// saved but schematic tools wrote, the way Java 1.12's getStateFromMeta read it.
+// saved but schematic tools wrote, the way old Java's getStateFromMeta read it.
 func TestLegacy_ReadsUnsavedMetadataLikeOldJava(t *testing.T) {
 	world.DefaultBlockRegistry.Finalize()
 	for _, test := range []struct {

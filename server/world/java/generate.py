@@ -37,10 +37,11 @@ for block in read("pc/1.21.11/blocks.json"):
     defaults["minecraft:" + block["name"]] = properties
 
 # legacy.json only lists the metadata a pre-flattening world saved for each state.
-# Schematic tools also wrote other values, and Java 1.12 read them through each
-# block's getStateFromMeta: blocks facing a horizontal side used EnumFacing.getFront
-# (meta % 6) and turned up or down into north, torches stood up unless the value
-# named a wall (1-4), and portals ran along X unless (meta & 3) == 2.
+# Schematic tools also wrote other values, and old Java read them through each
+# block's getStateFromMeta (checked against the 1.8.9 source): blocks facing a
+# horizontal side used EnumFacing.getFront (meta % 6) and turned up or down into
+# north, torches stood up unless the value named a wall (1-4), and portals ran
+# along X unless (meta & 3) == 2.
 def front_facing(meta):
     meta %= 6
     return meta if meta >= 2 else 2

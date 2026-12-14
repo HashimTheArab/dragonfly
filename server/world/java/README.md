@@ -14,8 +14,8 @@ revision `abfaadb4c45e2968a98fc927d32f7c648962d8ad`:
 
 legacy.json only lists the metadata worlds saved. For the blocks it lists
 without metadata 0 (chests, furnaces, ladders, wall signs, wall banners, torches
-and portals), the generator adds every other metadata value the way Java 1.12's
-`getStateFromMeta` read it, so MCEdit schematics that store 0 keep those blocks.
+and portals), the generator adds every other metadata value the way old Java's
+`getStateFromMeta` read it (checked against the 1.8.9 source), so MCEdit schematics that store 0 keep those blocks.
 
 Regenerate with `go generate ./server/world/java`. The generator pins its source
 revision and writes deterministic gzip bytes. Default-state indices use the
