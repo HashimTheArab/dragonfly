@@ -37,6 +37,8 @@ func (d Dispenser) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *wo
 	return placed(ctx)
 }
 
+func (Dispenser) OpensContainer() {}
+
 // Activate takes the click as opening the dispenser does. Its inventory is not
 // implemented, so nothing opens.
 func (Dispenser) Activate(cube.Pos, cube.Face, *world.Tx, item.User, *item.UseContext) bool {

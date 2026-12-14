@@ -64,6 +64,8 @@ func TestOpensContainerOnUse(t *testing.T) {
 		{name: "standing", block: Chest{}, want: true},
 		{name: "sneaking empty hand", block: Chest{}, sneaking: true, want: true},
 		{name: "sneaking held item", block: Chest{}, sneaking: true, held: item.NewStack(item.Stick{}, 1)},
+		{name: "dispenser", block: Dispenser{}, want: true},
+		{name: "dropper", block: Dropper{}, want: true},
 		{name: "non-container", block: Stone{}},
 	}
 	for _, tt := range tests {

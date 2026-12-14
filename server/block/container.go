@@ -34,7 +34,7 @@ type ContainerOpener interface {
 }
 
 // ContainerOpening is implemented by blocks whose activation opens a block
-// container or UI through ContainerOpener.
+// container or UI on the client.
 type ContainerOpening interface {
 	OpensContainer()
 }
