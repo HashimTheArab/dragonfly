@@ -7,6 +7,7 @@ import (
 	"github.com/df-mc/dragonfly/server/block"
 	"github.com/df-mc/dragonfly/server/entity/effect"
 	"github.com/df-mc/dragonfly/server/item"
+	"github.com/df-mc/dragonfly/server/world"
 )
 
 func TestDecodeNBT_IgnoresInvalidValues(t *testing.T) {
@@ -62,5 +63,25 @@ func TestDecodeNBT_IgnoresInvalidValues(t *testing.T) {
 				t.Fatalf("DecodeNBT() = %#v, want %#v", got, test.want)
 			}
 		})
+	}
+}
+
+func TestRecordsVariant(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		block world.BlockEntityVariant
+		data  map[string]any
+		want  bool
+	}{
+		{"white bed", block.Bed{}, block.Bed{}.VariantNBT(), true},
+		{"bed without a colour", block.Bed{}, map[string]any{"id": "Bed"}, false},
+		{"bed colour out of range", block.Bed{}, map[string]any{"color": uint8(16)}, false},
+		{"white banner", block.Banner{}, block.Banner{}.VariantNBT(), true},
+		{"banner without a base", block.Banner{}, map[string]any{"id": "Banner", "Type": int32(0)}, false},
+		{"banner base out of range", block.Banner{}, map[string]any{"Base": int32(-1)}, false},
+	} {
+		if got := test.block.RecordsVariant(test.data); got != test.want {
+			t.Errorf("%s: RecordsVariant = %v, want %v", test.name, got, test.want)
+		}
 	}
 }

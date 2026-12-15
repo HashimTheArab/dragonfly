@@ -259,10 +259,16 @@ func (b Bed) VariantNBT() map[string]any { return b.EncodeNBT() }
 // DecodeNBT ...
 func (b Bed) DecodeNBT(data map[string]interface{}) interface{} {
 	// Bed items may leave the colour to their metadata.
-	if c, ok := data["color"].(uint8); ok && int(c) < len(item.Colours()) {
-		b.Colour = item.Colours()[c]
+	if b.RecordsVariant(data) {
+		b.Colour = item.Colours()[data["color"].(uint8)]
 	}
 	return b
+}
+
+// RecordsVariant reports whether data holds a valid bed colour.
+func (Bed) RecordsVariant(data map[string]any) bool {
+	c, ok := data["color"].(uint8)
+	return ok && int(c) < len(item.Colours())
 }
 
 // head returns the head side of the bed. If neither side is a head side, the third return value is false.

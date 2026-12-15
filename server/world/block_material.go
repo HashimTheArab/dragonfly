@@ -41,6 +41,9 @@ type BlockEntityVariant interface {
 	// VariantNBT returns the block entity data that holds the variant and
 	// nothing else a player adds to the block.
 	VariantNBT() map[string]any
+	// RecordsVariant reports whether data says which variant was built.
+	// DecodeNBT keeps the block's own variant where it does not.
+	RecordsVariant(data map[string]any) bool
 }
 
 // SamePlacedVariant reports whether actual is the BlockEntityVariant wanted is.

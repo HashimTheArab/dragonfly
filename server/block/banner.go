@@ -107,11 +107,17 @@ func (b Banner) EncodeNBT() map[string]any {
 // colour, without its patterns.
 func (b Banner) VariantNBT() map[string]any { return Banner{Colour: b.Colour}.EncodeNBT() }
 
+// RecordsVariant reports whether data holds a valid base colour.
+func (Banner) RecordsVariant(data map[string]any) bool {
+	base, ok := data["Base"].(int32)
+	return ok && base >= 0 && int(base) < len(item.Colours())
+}
+
 // DecodeNBT ...
 func (b Banner) DecodeNBT(m map[string]any) any {
 	// Banner items do not have the Base NBT.
-	if base, ok := m["Base"].(int32); ok && base >= 0 && int(base) < len(item.Colours()) {
-		b.Colour = invertColourID(int16(base))
+	if b.RecordsVariant(m) {
+		b.Colour = invertColourID(int16(m["Base"].(int32)))
 	}
 	b.Illager = nbtconv.Int32(m, "Type") == 1
 	if patterns := nbtconv.Slice(m, "Patterns"); patterns != nil {
