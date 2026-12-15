@@ -16,26 +16,13 @@ func TestWall_Collision(t *testing.T) {
 		state, _ := sharedblock.StateByHash(hash)
 		props, _ := sharedblock.PropertiesAt(state.Properties)
 		shape, ok := sharedblock.Shape(props.CollisionShape)
-		if !ok || len(shape) == 0 {
-			t.Fatalf("missing vanilla collision for %+v", wall)
+		if !ok || len(shape) != 1 {
+			t.Fatalf("vanilla collision for %+v = %v, want one box", wall, shape)
 		}
-		boxes := wall.Model().BBox(cube.Pos{}, nil)
-		if len(boxes) == 0 {
-			t.Fatalf("missing wall collision for %+v", wall)
-		}
-		low, high := boxes[0].Min(), boxes[0].Max()
-		for _, box := range boxes {
-			if got, want := box.Max().Y(), float64(shape[0][4]); got != want {
-				t.Fatalf("%+v collision height = %v, want %v", wall, got, want)
-			}
-			for axis := range low {
-				low[axis], high[axis] = min(low[axis], box.Min()[axis]), max(high[axis], box.Max()[axis])
-			}
-		}
-		for axis := range low {
-			if low[axis] != float64(shape[0][axis]) || high[axis] != float64(shape[0][axis+3]) {
-				t.Fatalf("%+v collision bounds = %v to %v, want %v", wall, low, high, shape[0])
-			}
+		v := shape[0]
+		want := cube.Box(float64(v[0]), float64(v[1]), float64(v[2]), float64(v[3]), float64(v[4]), float64(v[5]))
+		if boxes := wall.Model().BBox(cube.Pos{}, nil); len(boxes) != 1 || boxes[0] != want {
+			t.Fatalf("%+v collision = %v, want %v", wall, boxes, want)
 		}
 	}
 }
