@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	_ "unsafe"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/df-mc/dragonfly/server/player"
 	"github.com/df-mc/dragonfly/server/player/chat"
 	"github.com/df-mc/dragonfly/server/player/playerdb"
+	"github.com/df-mc/dragonfly/server/session"
 	"github.com/df-mc/dragonfly/server/world"
 	"github.com/df-mc/dragonfly/server/world/biome"
 	"github.com/df-mc/dragonfly/server/world/generator"
@@ -83,6 +85,9 @@ type Config struct {
 	// joining or quitting.
 	// ShutdownMessage is set to chat.MessageServerDisconnect if empty.
 	JoinMessage, QuitMessage, ShutdownMessage chat.Translation
+	// Chat is the chat that players on the server subscribe to and send
+	// messages to. If nil, chat.Global is used.
+	Chat *chat.Chat
 	// StatusProvider provides the server status shown to players in the server
 	// list. By default, StatusProvider will show the server name from the Name
 	// field and the current player count and maximum players.
@@ -173,6 +178,9 @@ func (conf Config) New() *Server {
 	if conf.ShutdownMessage.Zero() {
 		conf.ShutdownMessage = chat.MessageServerDisconnect
 	}
+	if conf.Chat == nil {
+		conf.Chat = chat.Global
+	}
 	if len(conf.Entities.Types()) == 0 {
 		conf.Entities = entity.DefaultRegistry
 	}
@@ -195,6 +203,7 @@ func (conf Config) New() *Server {
 
 	srv := &Server{
 		conf:     conf,
+		sessions: session.NewList(),
 		incoming: make(chan incoming),
 		p:        make(map[uuid.UUID]*onlinePlayer),
 		world:    &world.World{}, nether: &world.World{}, end: &world.World{},
@@ -211,8 +220,7 @@ func (conf Config) New() *Server {
 		conf.Log.Error("no listeners could be created; the server is unreachable")
 	}
 
-	creative_registerCreativeItems()
-	recipe_registerVanilla()
+	registerVanillaCatalogs()
 
 	srv.world = srv.createWorld(world.Overworld, &srv.nether, &srv.end)
 	srv.nether = srv.createWorld(world.Nether, &srv.world, &srv.end)
@@ -434,6 +442,14 @@ func DefaultConfig() UserConfig {
 	c.Resources.Required = false
 	return c
 }
+
+// registerVanillaCatalogs populates the process-wide vanilla creative item and
+// recipe registries once so repeated or concurrent Config.New calls do not
+// duplicate entries or race on the package globals.
+var registerVanillaCatalogs = sync.OnceFunc(func() {
+	creative_registerCreativeItems()
+	recipe_registerVanilla()
+})
 
 // noinspection ALL
 //
