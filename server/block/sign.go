@@ -223,8 +223,12 @@ func (Sign) BlockActorID() string { return "Sign" }
 
 // EncodeNBT ...
 func (s Sign) EncodeNBT() map[string]any {
+	return s.encodeNBT(s.BlockActorID())
+}
+
+func (s Sign) encodeNBT(id string) map[string]any {
 	m := map[string]any{
-		"id":      s.BlockActorID(),
+		"id":      id,
 		"IsWaxed": boolByte(s.Waxed),
 		"FrontText": map[string]any{
 			"SignTextColor":  nbtconv.Int32FromRGBA(s.Front.BaseColour),

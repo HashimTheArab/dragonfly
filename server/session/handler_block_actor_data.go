@@ -12,6 +12,8 @@ import (
 	"unicode/utf8"
 )
 
+const MaxSignTextBytes = 256
+
 // BlockActorDataHandler handles an incoming BlockActorData packet from the client, sent for some block entities like
 // signs when they are edited.
 type BlockActorDataHandler struct{}
@@ -81,10 +83,9 @@ func (b BlockActorDataHandler) textFromNBTData(data map[string]any, frontSide bo
 		return "", fmt.Errorf("sign block actor data 'Text' tag was not a string for side %s: %#v", side, pkText)
 	}
 
-	// Verify that the text was valid. It must be valid UTF8 and not more than 100 characters long.
 	text = strings.TrimRight(text, "\n")
-	if len(text) > 256 {
-		return "", fmt.Errorf("sign block actor data text was longer than 256 characters for side %s", side)
+	if len(text) > MaxSignTextBytes {
+		return "", fmt.Errorf("sign block actor data text was longer than %d bytes for side %s", MaxSignTextBytes, side)
 	}
 	if !utf8.ValidString(text) {
 		return "", fmt.Errorf("sign block actor data text was not valid UTF8 for side %s", side)
