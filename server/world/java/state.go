@@ -189,7 +189,8 @@ func colourData(name string, b world.Block) map[string]any {
 	return nil
 }
 
-// Legacy resolves the numeric ID and metadata used by pre-flattening Java worlds.
+// Legacy resolves the numeric ID and metadata used by pre-flattening Java worlds. These name no bed or
+// banner colour, which a tile entity holds, so the state returned for one has no block entity data.
 func Legacy(registry world.BlockRegistry, id uint16, metadata uint8) (world.BlockState, error) {
 	data, err := loadMapping()
 	if err != nil {
@@ -203,7 +204,9 @@ func Legacy(registry world.BlockRegistry, id uint16, metadata uint8) (world.Bloc
 	if err != nil {
 		return world.BlockState{}, err
 	}
-	return Resolve(registry, state)
+	resolved, err := Resolve(registry, state)
+	resolved.BlockEntity = nil
+	return resolved, err
 }
 
 // upgradeProperties rewrites property values from Java versions older than the

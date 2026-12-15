@@ -109,9 +109,9 @@ func (b Banner) VariantNBT() map[string]any { return Banner{Colour: b.Colour}.En
 
 // DecodeNBT ...
 func (b Banner) DecodeNBT(m map[string]any) any {
-	if _, ok := m["Base"]; ok {
-		// Banner items do not have the Base NBT.
-		b.Colour = invertColourID(int16(nbtconv.Int32(m, "Base")))
+	// Banner items do not have the Base NBT.
+	if base, ok := m["Base"].(int32); ok && base >= 0 && int(base) < len(item.Colours()) {
+		b.Colour = invertColourID(int16(base))
 	}
 	b.Illager = nbtconv.Int32(m, "Type") == 1
 	if patterns := nbtconv.Slice(m, "Patterns"); patterns != nil {

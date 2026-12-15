@@ -1,6 +1,7 @@
 package block_test
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/df-mc/dragonfly/server/block"
@@ -32,6 +33,16 @@ func TestDecodeNBT_IgnoresInvalidValues(t *testing.T) {
 			want: block.Bed{Colour: item.ColourBlue()},
 		},
 		{
+			name: "missing bed colour keeps item colour",
+			got:  func() any { return block.Bed{Colour: item.ColourBlue()}.DecodeNBT(map[string]any{}) },
+			want: block.Bed{Colour: item.ColourBlue()},
+		},
+		{
+			name: "banner colour out of range",
+			got:  func() any { return block.Banner{}.DecodeNBT(map[string]any{"Base": int32(16)}) },
+			want: block.Banner{},
+		},
+		{
 			name: "beacon lasting effects",
 			got: func() any {
 				return block.Beacon{}.DecodeNBT(map[string]any{"Primary": int32(1), "Secondary": int32(1)})
@@ -47,7 +58,7 @@ func TestDecodeNBT_IgnoresInvalidValues(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := test.got(); got != test.want {
+			if got := test.got(); !reflect.DeepEqual(got, test.want) {
 				t.Fatalf("DecodeNBT() = %#v, want %#v", got, test.want)
 			}
 		})

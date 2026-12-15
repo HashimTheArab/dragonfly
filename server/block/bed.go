@@ -3,7 +3,6 @@ package block
 import (
 	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/df-mc/dragonfly/server/block/model"
-	"github.com/df-mc/dragonfly/server/internal/nbtconv"
 	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/player/chat"
 	"github.com/df-mc/dragonfly/server/world"
@@ -259,7 +258,8 @@ func (b Bed) VariantNBT() map[string]any { return b.EncodeNBT() }
 
 // DecodeNBT ...
 func (b Bed) DecodeNBT(data map[string]interface{}) interface{} {
-	if c := int(nbtconv.Uint8(data, "color")); c < len(item.Colours()) {
+	// Bed items may leave the colour to their metadata.
+	if c, ok := data["color"].(uint8); ok && int(c) < len(item.Colours()) {
 		b.Colour = item.Colours()[c]
 	}
 	return b

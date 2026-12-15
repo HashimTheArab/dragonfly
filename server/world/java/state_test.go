@@ -78,6 +78,11 @@ func TestLegacy(t *testing.T) {
 	if got.Name != "minecraft:red_wool" {
 		t.Fatalf("legacy red wool = %+v", got)
 	}
+	for _, id := range []uint16{26, 176} {
+		if got, err := Legacy(world.DefaultBlockRegistry, id, 0); err != nil || got.BlockEntity != nil {
+			t.Fatalf("legacy block %d = %+v, %v, want no made-up colour", id, got, err)
+		}
+	}
 	if _, err := Legacy(world.DefaultBlockRegistry, 256, 0); err == nil {
 		t.Fatal("accepted unmapped extended ID")
 	}
