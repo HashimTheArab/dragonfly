@@ -1,6 +1,7 @@
 package block
 
 import (
+	"context"
 	"testing"
 
 	"github.com/df-mc/dragonfly/server/block/cube"
@@ -108,7 +109,7 @@ func TestShulkerBox_ActivateLidClearance(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			w := world.Config{Synchronous: true}.New()
 			defer w.Close()
-			runWorld(w, func(tx *world.Tx) {
+			if err := w.Do(func(tx *world.Tx) {
 				box := NewShulkerBox()
 				box.Facing = test.facing
 				front := pos.Side(box.Facing)
@@ -121,7 +122,9 @@ func TestShulkerBox_ActivateLidClearance(t *testing.T) {
 				if !box.Activate(pos, cube.FaceNorth, tx, u, &item.UseContext{}) || u.opened != test.open {
 					t.Fatalf("opened = %v, want %v and use consumed", u.opened, test.open)
 				}
-			})
+			}).Wait(context.Background()); err != nil {
+				t.Fatalf("activate shulker box: %v", err)
+			}
 		})
 	}
 }
