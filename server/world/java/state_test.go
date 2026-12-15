@@ -47,6 +47,26 @@ func TestResolve(t *testing.T) {
 	}
 }
 
+// TestState_Waterlogged reads explicit values and fills in Java defaults.
+func TestState_Waterlogged(t *testing.T) {
+	for input, want := range map[string]bool{
+		"oak_fence[waterlogged=true]": true,
+		"oak_fence":                   false,
+		"conduit":                     true,
+		"conduit[waterlogged=false]":  false,
+		"stone":                       false,
+		"mod:missing":                 false,
+	} {
+		state, err := Parse(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := state.Waterlogged(); got != want {
+			t.Errorf("%s waterlogged = %v, want %v", input, got, want)
+		}
+	}
+}
+
 // TestLegacy preserves metadata and rejects unknown extended IDs instead of turning them into air.
 func TestLegacy(t *testing.T) {
 	world.DefaultBlockRegistry.Finalize()
