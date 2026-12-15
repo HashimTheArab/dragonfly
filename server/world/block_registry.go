@@ -82,10 +82,20 @@ type BlockStateResolver interface {
 	ResolveBlockState(state BlockState) (Block, bool)
 }
 
-// ResolveBlockState upgrades and resolves a versioned block state using registry.
+// ResolveBlockState upgrades and resolves a versioned block state using registry,
+// and decodes the state's block entity data into the block.
 // Registries may implement BlockStateResolver to accept loosely typed or otherwise
 // non-canonical state data. Other registries receive the upgraded state unchanged.
 func ResolveBlockState(registry BlockRegistry, state BlockState) (Block, bool) {
+	b, ok := resolveBlockState(registry, state)
+	if nbter, isNBTer := b.(NBTer); ok && isNBTer && state.BlockEntity != nil {
+		b, ok = nbter.DecodeNBT(state.BlockEntity).(Block)
+	}
+	return b, ok
+}
+
+// resolveBlockState resolves state without its block entity data.
+func resolveBlockState(registry BlockRegistry, state BlockState) (Block, bool) {
 	if resolver, ok := registry.(BlockStateResolver); ok {
 		return resolver.ResolveBlockState(state)
 	}

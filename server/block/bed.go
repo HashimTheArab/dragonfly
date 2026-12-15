@@ -254,6 +254,9 @@ func (b Bed) EncodeNBT() map[string]interface{} {
 	}
 }
 
+// VariantNBT returns the block entity data that holds the bed's colour.
+func (b Bed) VariantNBT() map[string]any { return b.EncodeNBT() }
+
 // DecodeNBT ...
 func (b Bed) DecodeNBT(data map[string]interface{}) interface{} {
 	if c := int(nbtconv.Uint8(data, "color")); c < len(item.Colours()) {

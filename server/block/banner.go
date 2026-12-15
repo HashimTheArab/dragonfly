@@ -103,6 +103,10 @@ func (b Banner) EncodeNBT() map[string]any {
 	}
 }
 
+// VariantNBT returns the block entity data that holds the banner's base
+// colour, without its patterns.
+func (b Banner) VariantNBT() map[string]any { return Banner{Colour: b.Colour}.EncodeNBT() }
+
 // DecodeNBT ...
 func (b Banner) DecodeNBT(m map[string]any) any {
 	if _, ok := m["Base"]; ok {
