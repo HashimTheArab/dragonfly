@@ -286,3 +286,46 @@ func TestAddCustomBlocksPlacementDirectionStates(t *testing.T) {
 		})
 	}
 }
+
+func TestAddCustomBlocks_AdvertisedLightEmission(t *testing.T) {
+	light := func(level any) map[string]any {
+		return map[string]any{"minecraft:light_emission": map[string]any{"emission": level}}
+	}
+	for _, test := range []struct {
+		name       string
+		properties map[string]any
+		want       uint8
+	}{
+		{"no light", map[string]any{"components": map[string]any{}}, 0},
+		{"component", map[string]any{"components": light(uint8(12))}, 12},
+		{"above the maximum", map[string]any{"components": light(uint8(200))}, 15},
+		{"tag the client ignores", map[string]any{"components": light(int32(12))}, 0},
+		{"brightest permutation", map[string]any{
+			"components":   light(uint8(3)),
+			"permutations": []any{map[string]any{"condition": "q.block_state('test:lit')", "components": light(uint8(9))}},
+		}, 9},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			entries := []protocol.BlockEntry{{Name: "test:lamp", Properties: test.properties}}
+			for _, build := range []func([]protocol.BlockEntry) (BlockRegistry, error){NewNetworkBlockRegistry, NewCustomBlockRegistry} {
+				registry, err := build(entries)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rid, ok := registry.StateToRuntimeID("test:lamp", nil)
+				if !ok {
+					t.Fatal("lamp is not registered")
+				}
+				if got := registry.LightBlock(rid); got != test.want {
+					t.Errorf("LightBlock = %d, want %d", got, test.want)
+				}
+				if got := registry.BlockByRuntimeIDOrAir(rid).(lightEmitter).LightEmissionLevel(); got != test.want {
+					t.Errorf("LightEmissionLevel = %d, want %d", got, test.want)
+				}
+				if got := registry.FilteringBlock(rid); got != 15 {
+					t.Errorf("FilteringBlock = %d, want 15", got)
+				}
+			}
+		})
+	}
+}

@@ -355,8 +355,9 @@ func repeatableState(b Block) bool {
 // addCustomBlockState appends a state of a custom block. A block of more permutation bits than the
 // client keeps repeats states, which each take a runtime ID; a state's lookup finds the last, the
 // one its network hash resolves to.
+// emission is the light level the block's definition advertises.
 // skipKnown skips a state already registered, for a block the registry held before.
-func (br *BasicBlockRegistry) addCustomBlockState(s BlockState, skipKnown bool, scratch []byte) ([]byte, error) {
+func (br *BasicBlockRegistry) addCustomBlockState(s BlockState, emission uint8, skipKnown bool, scratch []byte) ([]byte, error) {
 	br.mu.Lock()
 	defer br.mu.Unlock()
 
@@ -368,7 +369,11 @@ func (br *BasicBlockRegistry) addCustomBlockState(s BlockState, skipKnown bool, 
 		return scratch, nil
 	}
 	rid := uint32(len(br.blocks))
-	br.blocks = append(br.blocks, newUnknownBlock(s))
+	b := newUnknownBlock(s)
+	if emission > 0 {
+		b.light = stateLight{emission: emission, dampening: b.LightDiffusionLevel(), known: true}
+	}
+	br.blocks = append(br.blocks, b)
 	br.stateRuntimeIDs[h] = rid
 	if !br.finalized {
 		return scratch, nil
@@ -378,7 +383,9 @@ func (br *BasicBlockRegistry) addCustomBlockState(s BlockState, skipKnown bool, 
 		br.bitSize = bits.Len64(uint64(len(br.blocks)))
 		br.rebuildBlockHashesLocked()
 	}
-	br.blockInfos = append(br.blockInfos, defaultUnknownBlockInfo())
+	info := defaultUnknownBlockInfo()
+	info.setLight(emission)
+	br.blockInfos = append(br.blockInfos, info)
 	br.ridsToNetworkhash = append(br.ridsToNetworkhash, 0)
 	scratch = br.assignNetworkHashLocked(rid, s.Name, s.Properties, scratch)
 	return scratch, nil
