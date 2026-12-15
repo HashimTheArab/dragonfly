@@ -130,3 +130,15 @@ func allFenceGates() (fenceGates []world.Block) {
 	}
 	return
 }
+
+func (f WoodFenceGate) WithAmbientState(other world.Block) (world.Block, bool) {
+	o, ok := other.(WoodFenceGate)
+	if !ok {
+		return f, false
+	}
+	if f.Facing.Opposite() == o.Facing {
+		f.Facing = o.Facing
+	}
+	f.Open = o.Open
+	return f, true
+}
