@@ -221,19 +221,23 @@ func readAnvilCost(m map[string]any, s *Stack) {
 }
 
 // NBTEnchantments yields the stored ID and level of each enchantment in order,
-// before filtering unregistered IDs or normalising levels for a Stack.
+// skipping entries without a short ID. Stack decoding filters unregistered IDs.
 func NBTEnchantments(m map[string]any) iter.Seq2[int16, int16] {
 	return func(yield func(int16, int16) bool) {
+		emit := func(entry map[string]any) bool {
+			id, ok := entry["id"].(int16)
+			return !ok || yield(id, nbtInt16(entry, "lvl"))
+		}
 		if entries, ok := m["ench"].([]map[string]any); ok {
 			for _, entry := range entries {
-				if !yield(nbtInt16(entry, "id"), nbtInt16(entry, "lvl")) {
+				if !emit(entry) {
 					return
 				}
 			}
 			return
 		}
 		for _, value := range nbtSlice(m, "ench") {
-			if entry, ok := value.(map[string]any); ok && !yield(nbtInt16(entry, "id"), nbtInt16(entry, "lvl")) {
+			if entry, ok := value.(map[string]any); ok && !emit(entry) {
 				return
 			}
 		}

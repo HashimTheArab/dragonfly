@@ -87,12 +87,15 @@ func TestReadDragonflyData_IgnoresMalformedData(t *testing.T) {
 
 func TestNBTEnchantments_IncludesUnregisteredIDs(t *testing.T) {
 	entry := map[string]any{"id": int16(14), "lvl": int16(3)}
-	for _, list := range []any{[]map[string]any{entry}, []any{nil, entry}} {
+	protection := map[string]any{"id": int16(0), "lvl": int16(4)}
+	wrongType := map[string]any{"id": int32(14), "lvl": int16(3)}
+	missing := map[string]any{"lvl": int16(2)}
+	for _, list := range []any{[]map[string]any{wrongType, entry, missing, protection}, []any{nil, wrongType, entry, missing, protection}} {
 		var got [][2]int16
 		for id, level := range NBTEnchantments(map[string]any{"ench": list}) {
 			got = append(got, [2]int16{id, level})
 		}
-		if !slices.Equal(got, [][2]int16{{14, 3}}) {
+		if !slices.Equal(got, [][2]int16{{14, 3}, {0, 4}}) {
 			t.Fatalf("enchantments = %v", got)
 		}
 	}
