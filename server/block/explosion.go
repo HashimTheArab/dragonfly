@@ -241,6 +241,13 @@ func (c ExplosionConfig) Impact(src world.BlockSource, origin mgl64.Vec3, size f
 	return bound * c.Exposure(src, origin, box)
 }
 
+// Reaches reports whether an explosion has any impact on an entity box: whether
+// Impact is above 0. It stops at the first ray that gets through, so it costs
+// far less than Impact for a box in the open.
+func (c ExplosionConfig) Reaches(src world.BlockSource, origin mgl64.Vec3, size float64, entityPos mgl64.Vec3, box cube.BBox) bool {
+	return ExplosionImpactUpperBound(origin, size, entityPos) > 0 && c.exposure(src, origin, box, true) > 0
+}
+
 // ExplosionDamage returns the raw player damage for an explosion impact, before
 // armour, enchantments, and effects reduce it.
 func ExplosionDamage(size, impact float64) float64 {
@@ -250,6 +257,11 @@ func ExplosionDamage(size, impact float64) float64 {
 // Exposure returns the fraction of rays from origin to box that reach it without hitting a
 // block in src. SuppressUnderwaterImpact only applies if src is a world.LiquidSource.
 func (c ExplosionConfig) Exposure(src world.BlockSource, origin mgl64.Vec3, box cube.BBox) float64 {
+	return c.exposure(src, origin, box, false)
+}
+
+// exposure returns Exposure or, with anyRay set, 1 as soon as one ray reaches box.
+func (c ExplosionConfig) exposure(src world.BlockSource, origin mgl64.Vec3, box cube.BBox, anyRay bool) float64 {
 	boxMin, boxMax := box.Min(), box.Max()
 	diff := boxMax.Sub(boxMin).Mul(2.0).Add(mgl64.Vec3{1, 1, 1})
 	if diff[0] <= 0 || diff[1] <= 0 || diff[2] <= 0 {
@@ -277,6 +289,9 @@ func (c ExplosionConfig) Exposure(src world.BlockSource, origin mgl64.Vec3, box 
 	for x := 0.0; x <= 1.0; x += step[0] {
 		for y := 0.0; y <= 1.0; y += step[1] {
 			for z := 0.0; z <= 1.0; z += step[2] {
+				if anyRay && misses > 0 {
+					return 1
+				}
 				point := mgl64.Vec3{
 					lerp(x, boxMin[0], boxMax[0]) + xOffset,
 					lerp(y, boxMin[1], boxMax[1]),
