@@ -151,3 +151,12 @@ func allBlastFurnaces() (furnaces []world.Block) {
 	}
 	return
 }
+
+func (b BlastFurnace) WithAmbientState(other world.Block) (world.Block, bool) {
+	o, ok := other.(BlastFurnace)
+	if !ok {
+		return b, false
+	}
+	b.Lit = o.Lit
+	return b, true
+}

@@ -185,3 +185,12 @@ func (d CopperDoor) PlacementItemCount() int {
 	}
 	return 1
 }
+
+func (d CopperDoor) WithAmbientState(other world.Block) (world.Block, bool) {
+	o, ok := other.(CopperDoor)
+	if !ok {
+		return d, false
+	}
+	d.Open = o.Open
+	return d, true
+}

@@ -299,3 +299,12 @@ func allRedstoneTorches() (all []world.Block) {
 	}
 	return
 }
+
+func (t RedstoneTorch) WithAmbientState(other world.Block) (world.Block, bool) {
+	o, ok := other.(RedstoneTorch)
+	if !ok {
+		return t, false
+	}
+	t.Lit = o.Lit
+	return t, true
+}

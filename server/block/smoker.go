@@ -151,3 +151,12 @@ func allSmokers() (smokers []world.Block) {
 	}
 	return
 }
+
+func (s Smoker) WithAmbientState(other world.Block) (world.Block, bool) {
+	o, ok := other.(Smoker)
+	if !ok {
+		return s, false
+	}
+	s.Lit = o.Lit
+	return s, true
+}
