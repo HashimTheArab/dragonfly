@@ -238,7 +238,7 @@ func (c Campfire) NeighbourUpdateTick(pos, _ cube.Pos, tx *world.Tx) {
 }
 
 // HarmsOnContact reports whether the campfire is lit. An extinguished campfire reports false, but a burning
-// entity that touches it relights it and is then hurt by it.
+// entity that touches it relights it, and the relit campfire may then damage a living entity in the same contact.
 func (c Campfire) HarmsOnContact() bool {
 	return !c.Extinguished
 }
