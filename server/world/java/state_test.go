@@ -47,13 +47,20 @@ func TestResolve(t *testing.T) {
 	}
 }
 
-// TestState_Waterlogged reads explicit values and fills in Java defaults.
+// TestState_Waterlogged reads explicit values, fills in Java defaults and covers blocks that are
+// always waterlogged without having the property.
 func TestState_Waterlogged(t *testing.T) {
 	for input, want := range map[string]bool{
 		"oak_fence[waterlogged=true]": true,
 		"oak_fence":                   false,
 		"conduit":                     true,
 		"conduit[waterlogged=false]":  false,
+		"kelp[age=3]":                 true,
+		"kelp_plant":                  true,
+		"seagrass":                    true,
+		"tall_seagrass[half=upper]":   true,
+		"bubble_column[drag=false]":   true,
+		"water":                       false,
 		"stone":                       false,
 		"mod:missing":                 false,
 	} {
