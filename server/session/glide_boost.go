@@ -16,7 +16,7 @@ func (s *Session) viewGlideBoost(e world.Entity, d time.Duration) {
 		if !ok {
 			return
 		}
-		if ownerSession, ok = sessions.Lookup(c.UUID()); !ok {
+		if ownerSession, ok = s.list().lookup(c.UUID()); !ok {
 			return
 		}
 	}
