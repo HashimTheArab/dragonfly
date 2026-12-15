@@ -102,6 +102,8 @@ func TestShulkerBox_ActivateLidClearance(t *testing.T) {
 		{"side over floor", cube.FaceWest, Air{}, Stone{}, true},
 		{"side over fence", cube.FaceWest, Air{}, WoodFence{}, false},
 		{"down", cube.FaceDown, Stone{}, nil, false},
+		{"down over bottom slab", cube.FaceDown, Slab{Block: Stone{}}, nil, false},
+		{"down over top slab", cube.FaceDown, Slab{Block: Stone{}, Top: true}, nil, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			w := world.Config{Synchronous: true}.New()

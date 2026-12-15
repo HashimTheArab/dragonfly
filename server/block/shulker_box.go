@@ -142,11 +142,10 @@ func (s ShulkerBox) Activate(pos cube.Pos, _ cube.Face, tx *world.Tx, u item.Use
 	return true
 }
 
+// CanOpenAt reports whether the lid has room to open. Bedrock checks the lower
+// half of the cell in front for every facing, including sideways and down.
 func (s ShulkerBox) CanOpenAt(pos cube.Pos, source world.BlockSource) bool {
 	front := pos.Side(s.Facing)
-	if front == pos {
-		return false
-	}
 	clearance := cube.Box(0, 0, 0, 1, 0.5, 1).Translate(front.Vec3())
 	for _, at := range [...]cube.Pos{front, front.Side(cube.FaceDown)} {
 		if at != pos && cube.AnyIntersections(world.NewPlacementModel(source, at, source.Block(at)), clearance) {
