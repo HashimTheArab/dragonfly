@@ -91,6 +91,21 @@ func IsUnknownBlock(b Block) bool {
 	return unknown
 }
 
+// replacedBy reports whether placing material in the block's cell replaces the
+// block. It is not named ReplaceableBy, as that would make every unknown block
+// satisfy block.Replaceable. More of the same block adds to it instead.
+func (b unknownBlock) replacedBy(material Block) bool {
+	replaceable := replaceableUnknownBlocks[b.Name]
+	if r, ok := b.placementItem.(replaceableBlock); ok {
+		replaceable = r.ReplaceableBy(material)
+	}
+	if !replaceable {
+		return false
+	}
+	name, _ := material.EncodeBlock()
+	return name != b.Name
+}
+
 // EncodeBlock ...
 func (b unknownBlock) EncodeBlock() (string, map[string]any) {
 	return b.Name, b.Properties

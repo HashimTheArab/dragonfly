@@ -2,7 +2,7 @@ package block
 
 import "github.com/df-mc/dragonfly/server/world"
 
-// SnowLayer supplies state and item quantity for layered snow.
+// SnowLayer supplies state, item quantity and replaceability for layered snow.
 // It does not implement placement, melting or a world.Block model.
 type SnowLayer struct {
 	// Height is the encoded number of additional layers, from zero to seven.
@@ -20,6 +20,9 @@ func (SnowLayer) EncodeItem() (string, int16) { return "minecraft:snow_layer", 0
 
 // PlacementItemCount counts the snow layers represented by this state.
 func (s SnowLayer) PlacementItemCount() int { return s.Height + 1 }
+
+// ReplaceableBy reports whether the snow is less than a full block high.
+func (s SnowLayer) ReplaceableBy(world.Block) bool { return s.Height < 7 }
 
 // allSnowLayers enumerates the palette states with snow-layer item metadata.
 func allSnowLayers() (all []world.BlockType) {

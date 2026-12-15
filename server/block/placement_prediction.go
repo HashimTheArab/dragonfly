@@ -235,9 +235,8 @@ func (v *placementView) SetLiquid(pos cube.Pos, liquid world.Liquid) {
 		return
 	}
 
-	replaceable, canReplace := primary.(Replaceable)
 	displacer, canDisplace := primary.(world.LiquidDisplacer)
-	if (!canReplace || !replaceable.ReplaceableBy(liquid)) && (!canDisplace || !displacer.CanDisplace(liquid)) {
+	if !world.CanReplace(primary, liquid) && (!canDisplace || !displacer.CanDisplace(liquid)) {
 		return
 	}
 	_, primaryIsAir := primary.(Air)

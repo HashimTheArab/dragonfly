@@ -30,9 +30,9 @@ func CanClickToPlace(b world.Block) bool {
 		return false
 	}
 	switch b.(type) {
-	case Air, Activatable, Replaceable:
+	case Air, Activatable:
 		return false
 	default:
-		return true
+		return !world.CanReplace(b, Stone{})
 	}
 }

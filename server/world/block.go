@@ -231,8 +231,14 @@ type replaceableBlock interface {
 
 // CanReplace reports whether current may be replaced by material during placement.
 func CanReplace(current, material Block) bool {
+	if material == nil {
+		return false
+	}
+	if unknown, ok := current.(unknownBlock); ok {
+		return unknown.replacedBy(material)
+	}
 	replaceable, ok := current.(replaceableBlock)
-	return ok && material != nil && replaceable.ReplaceableBy(material)
+	return ok && replaceable.ReplaceableBy(material)
 }
 
 // replaceable checks if the block at the position passed is replaceable with the block passed.

@@ -82,7 +82,7 @@ func (f *FallingBlockBehaviour) solidify(e *Ent, pos mgl64.Vec3, tx *world.Tx) {
 	}
 	f.passive.close = true
 
-	if r, ok := tx.Block(bpos).(replaceable); ok && r.ReplaceableBy(f.block) {
+	if world.CanReplace(tx.Block(bpos), f.block) {
 		tx.SetBlock(bpos, f.block, nil)
 	} else if i, ok := f.block.(world.Item); ok {
 		opts := world.EntitySpawnOpts{Position: bpos.Vec3Middle()}
@@ -115,10 +115,6 @@ type Solidifiable interface {
 	// Solidifies returns whether the falling block can solidify at the position it is currently in. If so,
 	// the block will immediately stop falling.
 	Solidifies(pos cube.Pos, tx *world.Tx) bool
-}
-
-type replaceable interface {
-	ReplaceableBy(b world.Block) bool
 }
 
 // damager ...
