@@ -39,3 +39,8 @@ func (p Potion) Consume(_ *world.Tx, c Consumer) Stack {
 func (p Potion) EncodeItem() (name string, meta int16) {
 	return "minecraft:potion", int16(p.Type.Uint8())
 }
+
+// EffectDescriptions describes the effects the potion gives.
+func (p Potion) EffectDescriptions() []potion.EffectDescription {
+	return p.Type.EffectDescriptions()
+}

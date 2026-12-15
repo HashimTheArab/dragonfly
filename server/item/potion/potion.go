@@ -225,12 +225,33 @@ func StrongSlowness() Potion {
 	return Potion{42}
 }
 
+// WindCharging ...
+func WindCharging() Potion {
+	return Potion{43}
+}
+
+// Weaving ...
+func Weaving() Potion {
+	return Potion{44}
+}
+
+// Oozing ...
+func Oozing() Potion {
+	return Potion{45}
+}
+
+// Infestation ...
+func Infestation() Potion {
+	return Potion{46}
+}
+
 // From returns a Potion by the ID given.
 func From(id int32) Potion {
 	return Potion{potion(id)}
 }
 
-// Effects returns the effects of the potion.
+// Effects returns the effects of the potion that have server-side behaviour.
+// EffectDescriptions also covers the effects that only the client implements.
 func (p Potion) Effects() []effect.Effect {
 	switch p {
 	case NightVision():
@@ -338,6 +359,6 @@ func All() []Potion {
 		LongWaterBreathing(), Healing(), StrongHealing(), Harming(), StrongHarming(), Poison(), LongPoison(),
 		StrongPoison(), Regeneration(), LongRegeneration(), StrongRegeneration(), Strength(), LongStrength(),
 		StrongStrength(), Weakness(), LongWeakness(), Wither(), TurtleMaster(), LongTurtleMaster(), StrongTurtleMaster(),
-		SlowFalling(), LongSlowFalling(), StrongSlowness(),
+		SlowFalling(), LongSlowFalling(), StrongSlowness(), WindCharging(), Weaving(), Oozing(), Infestation(),
 	}
 }
