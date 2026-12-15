@@ -3,6 +3,7 @@ package creative
 import (
 	_ "embed"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/df-mc/dragonfly/server/internal/nbtconv"
@@ -104,13 +105,10 @@ func registerCreativeItems() {
 	}
 }
 
-type vanillaCatalog struct {
+func readVanillaCatalog() (m struct {
 	Groups []creativeGroupEntry `nbt:"groups"`
 	Items  []creativeItemEntry  `nbt:"items"`
-}
-
-func readVanillaCatalog() vanillaCatalog {
-	var m vanillaCatalog
+}) {
 	if err := nbt.Unmarshal(creativeItemData, &m); err != nil {
 		panic(err)
 	}
@@ -120,10 +118,8 @@ func readVanillaCatalog() vanillaCatalog {
 var vanillaIndices = sync.OnceValue(func() map[string]int {
 	items := readVanillaCatalog().Items
 	indices := make(map[string]int, len(items))
-	for i, entry := range items {
-		if _, seen := indices[entry.Name]; !seen {
-			indices[entry.Name] = i
-		}
+	for i, entry := range slices.Backward(items) {
+		indices[entry.Name] = i
 	}
 	return indices
 })
