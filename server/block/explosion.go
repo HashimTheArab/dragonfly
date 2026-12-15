@@ -287,8 +287,8 @@ func (c ExplosionConfig) exposure(src world.BlockSource, origin mgl64.Vec3, box 
 	}
 	var checks, misses float64
 	for x := 0.0; x <= 1.0; x += step[0] {
-		for y := 0.0; y <= 1.0; y += step[1] {
-			for z := 0.0; z <= 1.0; z += step[2] {
+		for z := 0.0; z <= 1.0; z += step[2] {
+			for y := 0.0; y <= 1.0; y += step[1] {
 				if anyRay && misses > 0 {
 					return 1
 				}
