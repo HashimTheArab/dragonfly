@@ -30,3 +30,31 @@ func PlacementItem(b Block) (Item, int) {
 	it, _ := ItemByName(name, 0)
 	return it, count
 }
+
+// BlockEntityVariant is implemented by Blocks whose placing item chooses a
+// variant that only their block entity holds, such as a bed's colour. Every
+// variant shares one block state and hash, and EncodeItem tells them apart.
+type BlockEntityVariant interface {
+	Block
+	Item
+	NBTer
+	// VariantNBT returns the block entity data that holds the variant and
+	// nothing else a player adds to the block.
+	VariantNBT() map[string]any
+}
+
+// SamePlacedVariant reports whether actual is the BlockEntityVariant wanted is.
+// A wanted block without variants matches any block.
+func SamePlacedVariant(wanted, actual Block) bool {
+	wantedVariant, ok := wanted.(BlockEntityVariant)
+	if !ok {
+		return true
+	}
+	actualVariant, ok := actual.(BlockEntityVariant)
+	if !ok {
+		return false
+	}
+	wantedName, wantedMeta := wantedVariant.EncodeItem()
+	actualName, actualMeta := actualVariant.EncodeItem()
+	return wantedName == actualName && wantedMeta == actualMeta
+}

@@ -42,10 +42,11 @@ type AmbientStater interface {
 // Neither the state wanted derives from its neighbours, such as a stair's
 // corner, nor its ambient state, such as a crop's growth, is compared as
 // wanted holds it: placing a block chooses neither. actual matches when it is
-// wanted's own state, which needs no terrain, or wanted once it takes
-// actual's ambient state and derives against src.
+// the variant of SamePlacedVariant and either wanted's own state, which needs
+// no terrain, or wanted once it takes actual's ambient state and derives
+// against src.
 func MatchesBuiltState(registry BlockRegistry, src BlockSource, pos cube.Pos, wanted, actual Block) bool {
-	if registry == nil || wanted == nil || actual == nil {
+	if registry == nil || wanted == nil || actual == nil || !SamePlacedVariant(wanted, actual) {
 		return false
 	}
 	ambient, isAmbient := wanted.(AmbientStater)

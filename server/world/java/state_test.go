@@ -7,7 +7,8 @@ import (
 	"strconv"
 	"testing"
 
-	_ "github.com/df-mc/dragonfly/server/block"
+	"github.com/df-mc/dragonfly/server/block"
+	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/world"
 )
 
@@ -43,6 +44,26 @@ func TestResolve(t *testing.T) {
 		}
 		if _, err = Resolve(world.DefaultBlockRegistry, state); err == nil {
 			t.Errorf("accepted unsupported %s", input)
+		}
+	}
+}
+
+// TestResolveColour keeps the colours Bedrock holds in block entities.
+func TestResolveColour(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	for _, colour := range item.Colours() {
+		for kind, want := range map[string]world.Block{
+			"bed":         block.Bed{Colour: colour},
+			"banner":      block.Banner{Colour: colour},
+			"wall_banner": block.Banner{Colour: colour},
+		} {
+			state, err := Resolve(world.DefaultBlockRegistry, State{Name: "minecraft:" + colour.String() + "_" + kind})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b, ok := world.ResolveBlockState(world.DefaultBlockRegistry, state); !ok || !world.SamePlacedVariant(want, b) {
+				t.Errorf("%v %s resolved to %#v", colour, kind, b)
+			}
 		}
 	}
 }

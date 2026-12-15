@@ -72,6 +72,9 @@ type BlockState struct {
 	Name       string         `nbt:"name"`
 	Properties map[string]any `nbt:"states"`
 	Version    int32          `nbt:"version"`
+	// BlockEntity optionally holds block entity data that says which block was built where the properties
+	// do not, such as a bed's colour. ResolveBlockState decodes it. A block palette does not store it.
+	BlockEntity map[string]any `nbt:"-"`
 }
 
 // unknownBlock represents a block that has not yet been implemented. It is used for registering block
