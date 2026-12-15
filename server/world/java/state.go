@@ -84,9 +84,14 @@ func (s State) String() string {
 	return result.String()
 }
 
-// Waterlogged reports whether a state holds water, using the block's Java default
-// when the property is omitted.
+// Waterlogged reports whether source water shares the block's position. An omitted waterlogged
+// property takes the block's Java default. Kelp, seagrass and bubble columns have no such property
+// but are always waterlogged. Water itself is not.
 func (s State) Waterlogged() bool {
+	switch s.Name {
+	case "minecraft:kelp", "minecraft:kelp_plant", "minecraft:seagrass", "minecraft:tall_seagrass", "minecraft:bubble_column":
+		return true
+	}
 	if value, ok := s.Properties["waterlogged"]; ok {
 		return value == "true"
 	}
