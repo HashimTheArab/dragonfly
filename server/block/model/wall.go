@@ -19,15 +19,39 @@ type Wall struct {
 	Post bool
 }
 
-// BBox returns the collision boxes for the post and connected arms.
+// wallStraightInset is the distance that the collision of a straight wall without a post is narrower than its outline on
+// either side.
+const wallStraightInset = 0.0625
+
+// BBox returns the collision boxes for the post and connected arms. They are as high as those of a fence, regardless of
+// the height of the outline.
 func (w Wall) BBox(cube.Pos, world.BlockSource) []cube.BBox {
+	north, east, south, west := w.NorthConnection > 0, w.EastConnection > 0, w.SouthConnection > 0, w.WestConnection > 0
+	straight := !w.Post && north == south && east == west && north != east
+
 	boxes := w.Outline()
 	for i, box := range boxes {
-		boxes[i] = box.ExtendTowards(cube.FaceUp, fenceHeight-box.Max().Y())
+		box = box.ExtendTowards(cube.FaceUp, fenceHeight-box.Max().Y())
+		if straight && north {
+			box = box.Stretch(cube.X, -wallStraightInset)
+		} else if straight {
+			box = box.Stretch(cube.Z, -wallStraightInset)
+		}
+		boxes[i] = box
 	}
 	return boxes
 }
 
+// OutlineBoxes returns the boxes of a model that rays hit and previews show. These are the same as the collision boxes
+// of the model, except for a Wall, which collides higher than it looks.
+func OutlineBoxes(m world.BlockModel, pos cube.Pos, src world.BlockSource) []cube.BBox {
+	if wall, ok := m.(Wall); ok {
+		return wall.Outline()
+	}
+	return m.BBox(pos, src)
+}
+
+// Outline returns the visible boxes for the post and connected arms.
 func (w Wall) Outline() []cube.BBox {
 	postHeight := 0.8125
 	if w.Post {
