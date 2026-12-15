@@ -84,6 +84,16 @@ func (s State) String() string {
 	return result.String()
 }
 
+// Waterlogged reports whether a state holds water, using the block's Java default
+// when the property is omitted.
+func (s State) Waterlogged() bool {
+	if value, ok := s.Properties["waterlogged"]; ok {
+		return value == "true"
+	}
+	data, err := loadMapping()
+	return err == nil && data.Defaults[s.Name]["waterlogged"] == "true"
+}
+
 type conversionData struct {
 	States   map[string]string            `json:"states"`
 	Defaults map[string]map[string]string `json:"defaults"`
