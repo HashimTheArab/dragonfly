@@ -298,8 +298,8 @@ func (c ExplosionConfig) exposure(src world.BlockSource, origin mgl64.Vec3, box 
 					lerp(z, boxMin[2], boxMax[2]) + zOffset,
 				}
 				checks++
-				if point.Sub(origin).LenSqr() == 0 {
-					// Nothing can block a ray of no length.
+				if mgl64.FloatEqual(point.Sub(origin).LenSqr(), 0) {
+					// Nothing can block a ray of no length, and TraverseBlocks panics on one.
 					misses++
 					continue
 				}

@@ -158,3 +158,26 @@ func TestExplosionReaches(t *testing.T) {
 		t.Fatalf("the scenes reach %d boxes and miss %d, want many of both", outcomes[true], outcomes[false])
 	}
 }
+
+// TestExplosionReaches_OriginOnSample checks a box with a sample a rounding
+// error away from the origin, where the ray has next to no length.
+func TestExplosionReaches_OriginOnSample(t *testing.T) {
+	origin, pos := mgl64.Vec3{.2, 64, .5}, mgl64.Vec3{1.2, 64, 1.5}
+	box := cube.Box(-1, 0, -1, 1, 2, 1).Translate(pos)
+	if !(ExplosionConfig{}).Reaches(blockSource{}, origin, 6, pos, box) {
+		t.Fatal("the explosion does not reach a box it touches")
+	}
+}
+
+// TestExplosionReaches_StopsAtFirstClearRay checks that a box in the open reads
+// fewer blocks than its whole exposure.
+func TestExplosionReaches_StopsAtFirstClearRay(t *testing.T) {
+	origin, pos := mgl64.Vec3{.5, .5, .5}, mgl64.Vec3{4.5, .5, .5}
+	box := cube.Box(-.3, 0, -.3, .3, 1.8, .3).Translate(pos)
+	reaches, exposure := countingSource{}, countingSource{}
+	ExplosionConfig{}.Reaches(reaches, origin, 6, pos, box)
+	ExplosionConfig{}.Exposure(exposure, origin, box)
+	if len(reaches) == 0 || len(reaches) >= len(exposure) {
+		t.Fatalf("Reaches read %d blocks, want fewer than the %d of Exposure", len(reaches), len(exposure))
+	}
+}
