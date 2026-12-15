@@ -3,6 +3,7 @@ package creative
 import (
 	_ "embed"
 	"fmt"
+	"sync"
 
 	"github.com/df-mc/dragonfly/server/internal/nbtconv"
 	// The following four imports are essential for this package: They make sure this package is loaded after
@@ -103,17 +104,42 @@ func registerCreativeItems() {
 	}
 }
 
+type vanillaCatalog struct {
+	Groups []creativeGroupEntry `nbt:"groups"`
+	Items  []creativeItemEntry  `nbt:"items"`
+}
+
+func readVanillaCatalog() vanillaCatalog {
+	var m vanillaCatalog
+	if err := nbt.Unmarshal(creativeItemData, &m); err != nil {
+		panic(err)
+	}
+	return m
+}
+
+var vanillaIndices = sync.OnceValue(func() map[string]int {
+	items := readVanillaCatalog().Items
+	indices := make(map[string]int, len(items))
+	for i, entry := range items {
+		if _, seen := indices[entry.Name]; !seen {
+			indices[entry.Name] = i
+		}
+	}
+	return indices
+})
+
+// VanillaItemIndex returns the first zero-based position of name in the embedded
+// creative inventory, including items without a registered Dragonfly type.
+func VanillaItemIndex(name string) (int, bool) {
+	index, ok := vanillaIndices()[name]
+	return index, ok
+}
+
 // VanillaItems returns the creative groups and items from Minecraft's embedded
 // vanilla catalog. The returned slices are independent of the registered
 // creative inventory and may be inspected without constructing a Server.
 func VanillaItems() ([]Group, []Item) {
-	var m struct {
-		Groups []creativeGroupEntry `nbt:"groups"`
-		Items  []creativeItemEntry  `nbt:"items"`
-	}
-	if err := nbt.Unmarshal(creativeItemData, &m); err != nil {
-		panic(err)
-	}
+	m := readVanillaCatalog()
 	groups := make([]Group, 0, len(m.Groups))
 	for i, group := range m.Groups {
 		name := group.Name

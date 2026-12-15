@@ -84,3 +84,16 @@ func TestReadDragonflyData_IgnoresMalformedData(t *testing.T) {
 		t.Fatalf("malformed dragonflyData changed stack values: %v", stack.Values())
 	}
 }
+
+func TestNBTEnchantments_IncludesUnregisteredIDs(t *testing.T) {
+	entry := map[string]any{"id": int16(14), "lvl": int16(3)}
+	for _, list := range []any{[]map[string]any{entry}, []any{nil, entry}} {
+		var got [][2]int16
+		for id, level := range NBTEnchantments(map[string]any{"ench": list}) {
+			got = append(got, [2]int16{id, level})
+		}
+		if !slices.Equal(got, [][2]int16{{14, 3}}) {
+			t.Fatalf("enchantments = %v", got)
+		}
+	}
+}

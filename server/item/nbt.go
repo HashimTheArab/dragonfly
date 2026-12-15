@@ -3,6 +3,7 @@ package item
 import (
 	"bytes"
 	"encoding/gob"
+	"iter"
 	"sort"
 
 	"github.com/df-mc/dragonfly/server/world"
@@ -219,21 +220,33 @@ func readAnvilCost(m map[string]any, s *Stack) {
 	*s = s.WithAnvilCost(int(nbtInt32(m, "RepairCost")))
 }
 
-// readEnchantments reads the enchantments stored in the ench tag of the NBT passed and stores it into a Stack.
-func readEnchantments(m map[string]any, s *Stack) {
-	enchantments, ok := m["ench"].([]map[string]any)
-	if !ok {
-		for _, e := range nbtSlice(m, "ench") {
-			if v, ok := e.(map[string]any); ok {
-				enchantments = append(enchantments, v)
+// NBTEnchantments yields the stored ID and level of each enchantment in order,
+// before filtering unregistered IDs or normalising levels for a Stack.
+func NBTEnchantments(m map[string]any) iter.Seq2[int16, int16] {
+	return func(yield func(int16, int16) bool) {
+		if entries, ok := m["ench"].([]map[string]any); ok {
+			for _, entry := range entries {
+				if !yield(nbtInt16(entry, "id"), nbtInt16(entry, "lvl")) {
+					return
+				}
+			}
+			return
+		}
+		for _, value := range nbtSlice(m, "ench") {
+			if entry, ok := value.(map[string]any); ok && !yield(nbtInt16(entry, "id"), nbtInt16(entry, "lvl")) {
+				return
 			}
 		}
 	}
-	for _, ench := range enchantments {
-		if t, ok := EnchantmentByID(int(nbtInt16(ench, "id"))); ok {
+}
+
+// readEnchantments reads the enchantments stored in the ench tag of the NBT passed and stores it into a Stack.
+func readEnchantments(m map[string]any, s *Stack) {
+	for id, level := range NBTEnchantments(m) {
+		if t, ok := EnchantmentByID(int(id)); ok {
 			// NewEnchantment panics below level 1, and this NBT is read from client packets
 			// and player saves, so it cannot be trusted to hold a sensible level.
-			*s = s.WithForcedEnchantments(NewEnchantment(t, int(max(nbtInt16(ench, "lvl"), 1))))
+			*s = s.WithForcedEnchantments(NewEnchantment(t, int(max(level, 1))))
 		}
 	}
 }
