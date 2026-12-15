@@ -6,9 +6,12 @@ import (
 	"github.com/df-mc/dragonfly/server/block/cube"
 )
 
-// RotateBlock returns b turned clockwise, seen from above, by quarterTurns
-// quarter turns about the Y axis: the block a structure turned the same way
-// holds, so a north-facing stair becomes an east-facing one after one turn.
+// RotateBlock returns the registered block of b's state turned clockwise, seen
+// from above, by quarterTurns quarter turns about the Y axis, so a north-facing
+// stair becomes an east-facing one after one turn. Only the state turns: like
+// BlockByName, a turned block carries no block entity data, such as a chest's
+// items or a floor skull's yaw. A caller placing it in a World must turn that
+// data where needed and decode it into the result with NBTer.DecodeNBT.
 // It reports false when b's state has a property whose turn is unknown, or
 // when the turned state is not registered in registry.
 func RotateBlock(registry BlockRegistry, b Block, quarterTurns int) (Block, bool) {
