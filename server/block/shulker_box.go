@@ -136,8 +136,22 @@ func (s ShulkerBox) Activate(pos cube.Pos, _ cube.Face, tx *world.Tx, u item.Use
 	if !ok {
 		return false
 	}
-	if d, ok := tx.Block(pos.Side(s.Facing)).(LightDiffuser); ok && d.LightDiffusionLevel() <= 2 {
+	if s.CanOpenAt(pos, tx) {
 		opener.OpenBlockContainer(pos, tx)
+	}
+	return true
+}
+
+func (s ShulkerBox) CanOpenAt(pos cube.Pos, source world.BlockSource) bool {
+	front := pos.Side(s.Facing)
+	if front == pos {
+		return false
+	}
+	clearance := cube.Box(0, 0, 0, 1, 0.5, 1).Translate(front.Vec3())
+	for _, at := range [...]cube.Pos{front, front.Side(cube.FaceDown)} {
+		if at != pos && cube.AnyIntersections(world.NewPlacementModel(source, at, source.Block(at)), clearance) {
+			return false
+		}
 	}
 	return true
 }

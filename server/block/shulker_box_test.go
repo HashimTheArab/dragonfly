@@ -85,3 +85,41 @@ func TestShulkerBoxNBTRoundTrip(t *testing.T) {
 		t.Fatalf("decoded item = %q, want %q", name, "minecraft:bread")
 	}
 }
+
+func TestShulkerBox_ActivateLidClearance(t *testing.T) {
+	pos := cube.Pos{3, 64, 3}
+	for _, test := range []struct {
+		name         string
+		facing       cube.Face
+		front, below world.Block
+		open         bool
+	}{
+		{"clear", cube.FaceUp, Air{}, nil, true},
+		{"glass", cube.FaceUp, Glass{}, nil, false},
+		{"stacked", cube.FaceUp, NewShulkerBox(), nil, false},
+		{"bottom slab", cube.FaceUp, Slab{Block: Stone{}}, nil, false},
+		{"top slab", cube.FaceUp, Slab{Block: Stone{}, Top: true}, nil, true},
+		{"side over floor", cube.FaceWest, Air{}, Stone{}, true},
+		{"side over fence", cube.FaceWest, Air{}, WoodFence{}, false},
+		{"down", cube.FaceDown, Stone{}, nil, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			w := world.Config{Synchronous: true}.New()
+			defer w.Close()
+			runWorld(w, func(tx *world.Tx) {
+				box := NewShulkerBox()
+				box.Facing = test.facing
+				front := pos.Side(box.Facing)
+				tx.SetBlock(pos, box, nil)
+				tx.SetBlock(front, test.front, nil)
+				if test.below != nil {
+					tx.SetBlock(front.Side(cube.FaceDown), test.below, nil)
+				}
+				u := &chestActivationUser{}
+				if !box.Activate(pos, cube.FaceNorth, tx, u, &item.UseContext{}) || u.opened != test.open {
+					t.Fatalf("opened = %v, want %v and use consumed", u.opened, test.open)
+				}
+			})
+		})
+	}
+}
