@@ -19,8 +19,16 @@ type Wall struct {
 	Post bool
 }
 
-// BBox ...
+// BBox returns the collision boxes for the post and connected arms.
 func (w Wall) BBox(cube.Pos, world.BlockSource) []cube.BBox {
+	boxes := w.Outline()
+	for i, box := range boxes {
+		boxes[i] = box.ExtendTowards(cube.FaceUp, fenceHeight-box.Max().Y())
+	}
+	return boxes
+}
+
+func (w Wall) Outline() []cube.BBox {
 	postHeight := 0.8125
 	if w.Post {
 		postHeight = 1
