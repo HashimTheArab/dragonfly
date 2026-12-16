@@ -47,8 +47,7 @@ type customBlockStateSpace struct {
 	// spare is the bits below 16 that no state keeps; each value of them repeats every state.
 	spare uint32
 	known bool // the registry already held the block, so only its missing states are added
-	// emission is the light level the block's definition advertises.
-	emission uint8
+	light customBlockLight
 }
 
 type customBlockState struct {
@@ -150,6 +149,7 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 	spaces := make([]customBlockStateSpace, 0, len(entries))
 	seen := make(map[string]struct{}, len(entries))
 	states, cost := 0, 0
+	lightBudget := maxCustomLightExpressionCost
 	for _, entry := range entries {
 		if namespace, _, _ := strings.Cut(entry.Name, ":"); namespace == "minecraft" {
 			continue
@@ -173,7 +173,7 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 			return fmt.Errorf("custom block %s: %d custom states cost %d units, over the limit of %d", entry.Name, states, cost, maxCustomBlockCost)
 		}
 		space.known = basicRegistry.hasBlock(entry.Name)
-		space.emission = customBlockEmission(entry)
+		space.light = readCustomBlockLight(entry.Properties, space.count(), &lightBudget)
 		spaces = append(spaces, space)
 	}
 
@@ -181,7 +181,7 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 	for _, space := range spaces {
 		err := space.forEach(func(properties map[string]any) error {
 			var stateErr error
-			scratch, stateErr = basicRegistry.addCustomBlockState(BlockState{Name: space.name, Properties: properties}, space.emission, space.known, scratch)
+			scratch, stateErr = basicRegistry.addCustomBlockState(BlockState{Name: space.name, Properties: properties}, space.light.emission(properties), space.known, scratch)
 			return stateErr
 		})
 		if err != nil {
@@ -189,24 +189,6 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 		}
 	}
 	return nil
-}
-
-// customBlockEmission returns the light level the definition of a custom block advertises. The
-// conditions of its permutations are not evaluated: every state gets the brightest level any of them
-// gives. The client reads the level only as a byte, and any other tag as none.
-func customBlockEmission(entry protocol.BlockEntry) uint8 {
-	emission := func(definition map[string]any) uint8 {
-		components, _ := definition["components"].(map[string]any)
-		light, _ := components["minecraft:light_emission"].(map[string]any)
-		level, _ := light["emission"].(uint8)
-		return min(level, 15)
-	}
-	level := emission(entry.Properties)
-	permutations, _ := customBlockMaps(entry.Properties["permutations"], "permutations")
-	for _, permutation := range permutations {
-		level = max(level, emission(permutation))
-	}
-	return level
 }
 
 func customBlockPropertySpace(entry protocol.BlockEntry) ([]string, [][]any, error) {

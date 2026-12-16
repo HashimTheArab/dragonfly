@@ -300,10 +300,19 @@ func TestAddCustomBlocks_AdvertisedLightEmission(t *testing.T) {
 		{"component", map[string]any{"components": light(uint8(12))}, 12},
 		{"above the maximum", map[string]any{"components": light(uint8(200))}, 15},
 		{"tag the client ignores", map[string]any{"components": light(int32(12))}, 0},
-		{"brightest permutation", map[string]any{
+		{"unresolved permutation", map[string]any{
 			"components":   light(uint8(3)),
 			"permutations": []any{map[string]any{"condition": "q.block_state('test:lit')", "components": light(uint8(9))}},
 		}, 9},
+		{"state-specific emission", map[string]any{
+			"properties": []any{map[string]any{"name": "test:lit", "enum": []uint8{0, 1}}},
+			"components": light(uint8(3)),
+			"permutations": []any{
+				map[string]any{"condition": "true", "components": light(uint8(12))},
+				map[string]any{"condition": "query.block_state('test:lit') == false", "components": light(uint8(0))},
+				map[string]any{"condition": "q.block_state('test:lit') && 2 > 1", "components": light(uint8(9))},
+			},
+		}, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			entries := []protocol.BlockEntry{{Name: "test:lamp", Properties: test.properties}}
@@ -312,18 +321,29 @@ func TestAddCustomBlocks_AdvertisedLightEmission(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				rid, ok := registry.StateToRuntimeID("test:lamp", nil)
-				if !ok {
-					t.Fatal("lamp is not registered")
+				type stateCase struct {
+					state map[string]any
+					want  uint8
 				}
-				if got := registry.LightBlock(rid); got != test.want {
-					t.Errorf("LightBlock = %d, want %d", got, test.want)
+				cases := []stateCase{{nil, test.want}}
+				if test.name == "state-specific emission" {
+					cases[0].state = map[string]any{"test:lit": uint8(0)}
+					cases = append(cases, stateCase{map[string]any{"test:lit": uint8(1)}, 9})
 				}
-				if got := registry.BlockByRuntimeIDOrAir(rid).(lightEmitter).LightEmissionLevel(); got != test.want {
-					t.Errorf("LightEmissionLevel = %d, want %d", got, test.want)
-				}
-				if got := registry.FilteringBlock(rid); got != 15 {
-					t.Errorf("FilteringBlock = %d, want 15", got)
+				for _, tc := range cases {
+					rid, ok := registry.StateToRuntimeID("test:lamp", tc.state)
+					if !ok {
+						t.Fatal("lamp is not registered")
+					}
+					if got := registry.LightBlock(rid); got != tc.want {
+						t.Errorf("LightBlock = %d, want %d", got, tc.want)
+					}
+					if got := registry.BlockByRuntimeIDOrAir(rid).(lightEmitter).LightEmissionLevel(); got != tc.want {
+						t.Errorf("LightEmissionLevel = %d, want %d", got, tc.want)
+					}
+					if got := registry.FilteringBlock(rid); got != 15 {
+						t.Errorf("FilteringBlock = %d, want 15", got)
+					}
 				}
 			}
 		})
