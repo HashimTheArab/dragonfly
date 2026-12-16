@@ -3,6 +3,7 @@ package recipe
 import (
 	"github.com/df-mc/dragonfly/server/internal/sliceutil"
 	"github.com/df-mc/dragonfly/server/item"
+	"github.com/df-mc/dragonfly/server/item/potion"
 	"github.com/df-mc/dragonfly/server/world"
 	"slices"
 	"sort"
@@ -23,7 +24,15 @@ var (
 
 // Recipes returns each recipe in a slice.
 func Recipes() []Recipe {
-	return slices.Clone(recipes)
+	catalog := make([]Recipe, 0, len(recipes))
+	for _, recipe := range recipes {
+		if change, ok := recipe.(PotionContainerChange); ok && change.vanilla {
+			catalog = appendVanillaPotionConversions(catalog, change)
+			continue
+		}
+		catalog = append(catalog, recipe)
+	}
+	return catalog
 }
 
 // DynamicRecipes returns each dynamic recipe in a slice.
@@ -81,18 +90,30 @@ func performBrewing(blockInd map[string]Recipe, input ...world.Item) (output []i
 			return nil, false
 		}
 	}
-	_, containerChange := r.(PotionContainerChange)
-	for ind, it := range r.Output() {
-		if containerChange {
-			name, _ := it.Item().EncodeItem()
-			_, meta := input[ind].EncodeItem()
-			if i, ok := world.ItemByName(name, meta); ok {
-				it = item.NewStack(i, it.Count())
-			}
-		}
-		output = append(output, it)
+	change, containerChange := r.(PotionContainerChange)
+	if !containerChange {
+		return slices.Clone(r.Output()), true
 	}
-	return output, ok
+	source, _ := change.Input()[0].(item.Stack).Item().EncodeItem()
+	for _, in := range input {
+		if in == nil {
+			continue
+		}
+		name, meta := in.EncodeItem()
+		if name != source {
+			continue
+		}
+		if change.vanilla && potion.From(int32(meta)).HasUnimplementedEffects() {
+			return nil, false
+		}
+		out := change.Output()[0]
+		target, _ := out.Item().EncodeItem()
+		if converted, ok := world.ItemByName(target, meta); ok {
+			out = item.NewStack(converted, out.Count())
+		}
+		return []item.Stack{out}, true
+	}
+	return nil, false
 }
 
 // hashItems hashes the given list of item types and returns it.

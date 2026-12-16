@@ -189,25 +189,33 @@ func registerVanillaPotions() {
 	}
 
 	for _, c := range potionRecipes.ContainerChanges {
-		reagent, ok := c.Reagent.Item()
-		if !ok {
-			continue
-		}
-		reagentStack := reagent.(item.Stack)
-		for _, variant := range potion.All() {
-			if variant.HasUnimplementedEffects() {
-				continue
-			}
-			meta := int16(variant.Uint8())
-			input, inputOK := world.ItemByName(c.Input, meta)
-			output, outputOK := world.ItemByName(c.Output, meta)
-			if !inputOK || !outputOK {
-				continue
-			}
-			recipe := NewPotion(item.NewStack(input, 1), reagentStack, item.NewStack(output, 1))
-			if _, exists := index[recipe.Block()][hashItems([]world.Item{input, reagentStack.Item()}, true)]; !exists {
-				Register(recipe)
-			}
+		input, inputOK := world.ItemByName(c.Input, 0)
+		reagent, reagentOK := c.Reagent.Item()
+		output, outputOK := world.ItemByName(c.Output, 0)
+		if inputOK && reagentOK && outputOK {
+			change := NewPotionContainerChange(input, output, reagent.(item.Stack))
+			change.vanilla = true
+			Register(change)
 		}
 	}
+}
+
+func appendVanillaPotionConversions(catalog []Recipe, change PotionContainerChange) []Recipe {
+	inputBase, reagent := change.Input()[0].(item.Stack), change.Input()[1].(item.Stack)
+	inputName, _ := inputBase.Item().EncodeItem()
+	registered := index[change.Block()]
+	active, _ := registered[hashItems([]world.Item{inputBase.Item(), reagent.Item()}, false)].(PotionContainerChange)
+	if !active.vanilla {
+		return catalog
+	}
+	for _, variant := range potion.All() {
+		input, ok := world.ItemByName(inputName, int16(variant.Uint8()))
+		if !ok || registered[hashItems([]world.Item{input, reagent.Item()}, true)] != nil {
+			continue
+		}
+		if out, ok := performBrewing(registered, input, reagent.Item()); ok {
+			catalog = append(catalog, NewPotion(item.NewStack(input, inputBase.Count()), reagent, out[0]))
+		}
+	}
+	return catalog
 }

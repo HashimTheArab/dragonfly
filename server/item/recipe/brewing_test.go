@@ -137,8 +137,10 @@ func TestBrewingSteps_UnimplementedEffects(t *testing.T) {
 		if steps, ok := BrewingSteps(freezing, test.output, available); ok {
 			t.Errorf("vanilla brewing advertised a route to %v: %v", test.output, steps)
 		}
-		if output, ok := Perform("brewing_stand", freezing, test.reagent); ok {
-			t.Errorf("vanilla brewing produced %v from %v", output, test.reagent)
+		for _, ingredients := range [][]world.Item{{freezing, test.reagent}, {test.reagent, freezing}} {
+			if output, ok := Perform("brewing_stand", ingredients...); ok {
+				t.Errorf("vanilla brewing produced %v from %v", output, ingredients)
+			}
 		}
 	}
 	splash := item.SplashPotion{Type: potion.Freezing()}
@@ -155,4 +157,24 @@ func TestBrewingSteps_UnimplementedEffects(t *testing.T) {
 		t.Fatalf("custom brewing = %v, %v; want one result", out, ok)
 	}
 	assertBrewingItem(t, out[0].Item(), healing)
+}
+
+func TestBrewingSteps_CustomContainerConversionReplacesVanilla(t *testing.T) {
+	vanillaBrewingRecipes(t)
+	reagent := item.Gunpowder{}
+	Register(NewPotionContainerChange(item.Potion{}, item.LingeringPotion{}, item.NewStack(reagent, 1)))
+
+	strength := item.Potion{Type: potion.Strength()}
+	lingering := item.LingeringPotion{Type: potion.Strength()}
+	out, ok := Perform("brewing_stand", strength, reagent)
+	if !ok || len(out) != 1 {
+		t.Fatalf("custom brewing = %v, %v; want one result", out, ok)
+	}
+	assertBrewingItem(t, out[0].Item(), lingering)
+
+	steps, ok := BrewingSteps(strength, lingering, Recipes())
+	if !ok || len(steps) != 1 {
+		t.Fatalf("custom one-step brewing = %v, %v; want one step", steps, ok)
+	}
+	assertBrewingItem(t, steps[0].Reagent, reagent)
 }
