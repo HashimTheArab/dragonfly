@@ -64,6 +64,8 @@ func TestOpensContainerOnUse(t *testing.T) {
 		{name: "standing", block: Chest{}, want: true},
 		{name: "sneaking empty hand", block: Chest{}, sneaking: true, want: true},
 		{name: "sneaking held item", block: Chest{}, sneaking: true, held: item.NewStack(item.Stick{}, 1)},
+		{name: "dispenser", block: Dispenser{}, want: true},
+		{name: "dropper", block: Dropper{}, want: true},
 		{name: "non-container", block: Stone{}},
 	}
 	for _, tt := range tests {
@@ -72,6 +74,26 @@ func TestOpensContainerOnUse(t *testing.T) {
 				t.Fatalf("OpensContainerOnUse() = %t, want %t", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestOpensContainerOnUse_RegisteredContainerStates(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	seen := map[string]bool{}
+	for _, b := range world.Blocks() {
+		name, _ := b.EncodeBlock()
+		if name != crafterName && !IsPairedContainerName(name) {
+			continue
+		}
+		seen[name] = true
+		if !OpensContainerOnUse(b, false, item.Stack{}) {
+			t.Errorf("%s state %#v does not open its container", name, b)
+		}
+	}
+	for _, name := range []string{"minecraft:trapped_chest", "minecraft:copper_chest", "minecraft:crafter"} {
+		if !seen[name] {
+			t.Errorf("no registered state named %s", name)
+		}
 	}
 }
 
