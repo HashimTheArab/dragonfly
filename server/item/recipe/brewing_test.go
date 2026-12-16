@@ -17,7 +17,7 @@ func (brewingTestNetherWart) EncodeItem() (string, int16) { return "minecraft:ne
 
 // vanillaBrewingRecipes loads only the embedded brewing data, avoiding unrelated
 // crafting recipes that require a fully initialised block registry.
-func vanillaBrewingRecipes(t *testing.T) []Recipe {
+func vanillaBrewingRecipes(t *testing.T, pluginRecipes ...Recipe) []Recipe {
 	t.Helper()
 	if _, ok := world.ItemByName("minecraft:nether_wart", 0); !ok {
 		world.RegisterItem(brewingTestNetherWart{})
@@ -31,6 +31,9 @@ func vanillaBrewingRecipes(t *testing.T) []Recipe {
 	t.Cleanup(func() {
 		recipes, dynamicRecipes, index, reagent = previousRecipes, previousDynamic, previousIndex, previousReagent
 	})
+	for _, recipe := range pluginRecipes {
+		Register(recipe)
+	}
 	registerVanillaPotions()
 	return Recipes()
 }
@@ -67,6 +70,9 @@ func TestBrewingSteps_VanillaRoutes(t *testing.T) {
 			}
 			current := test.input
 			for i, step := range steps {
+				if !ValidBrewingReagent(step.Reagent) {
+					t.Fatalf("step %d reagent %v cannot be inserted by a hopper", i, step.Reagent)
+				}
 				assertBrewingItem(t, step.Input, current)
 				assertBrewingItem(t, step.Reagent, test.reagents[i])
 				result, performed := Perform("brewing_stand", step.Input, step.Reagent)
@@ -160,21 +166,45 @@ func TestBrewingSteps_UnimplementedEffects(t *testing.T) {
 }
 
 func TestBrewingSteps_CustomContainerConversionReplacesVanilla(t *testing.T) {
-	vanillaBrewingRecipes(t)
 	reagent := item.Gunpowder{}
-	Register(NewPotionContainerChange(item.Potion{}, item.LingeringPotion{}, item.NewStack(reagent, 1)))
+	override := NewPotionContainerChange(item.Potion{}, item.LingeringPotion{}, item.NewStack(reagent, 1))
+	for _, test := range []struct {
+		name          string
+		pluginAtStart bool
+	}{
+		{"plugin registered before vanilla", true},
+		{"plugin registered after vanilla", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if test.pluginAtStart {
+				vanillaBrewingRecipes(t, override)
+			} else {
+				vanillaBrewingRecipes(t)
+				Register(override)
+			}
+			for _, variant := range []potion.Potion{potion.Strength(), potion.Freezing()} {
+				input := item.Potion{Type: variant}
+				lingering := item.LingeringPotion{Type: variant}
+				out, ok := Perform("brewing_stand", input, reagent)
+				if !ok || len(out) != 1 {
+					t.Fatalf("custom brewing = %v, %v; want one result", out, ok)
+				}
+				assertBrewingItem(t, out[0].Item(), lingering)
 
-	strength := item.Potion{Type: potion.Strength()}
-	lingering := item.LingeringPotion{Type: potion.Strength()}
-	out, ok := Perform("brewing_stand", strength, reagent)
-	if !ok || len(out) != 1 {
-		t.Fatalf("custom brewing = %v, %v; want one result", out, ok)
+				steps, ok := BrewingSteps(input, lingering, Recipes())
+				if !ok || len(steps) != 1 {
+					t.Fatalf("custom one-step brewing = %v, %v; want one step", steps, ok)
+				}
+				assertBrewingItem(t, steps[0].Reagent, reagent)
+			}
+		})
 	}
-	assertBrewingItem(t, out[0].Item(), lingering)
+}
 
-	steps, ok := BrewingSteps(strength, lingering, Recipes())
-	if !ok || len(steps) != 1 {
-		t.Fatalf("custom one-step brewing = %v, %v; want one step", steps, ok)
+func TestBrewingSteps_VanillaConversionRejectsUnknownVariant(t *testing.T) {
+	vanillaBrewingRecipes(t)
+	unknown := item.Potion{Type: potion.From(49)}
+	if out, ok := Perform("brewing_stand", unknown, item.Gunpowder{}); ok {
+		t.Fatalf("vanilla brewing replaced an unknown potion with %v", out)
 	}
-	assertBrewingItem(t, steps[0].Reagent, reagent)
 }

@@ -44,29 +44,31 @@ func DynamicRecipes() []DynamicRecipe {
 func Register(recipe Recipe) {
 	recipes = append(recipes, recipe)
 
-	_, ok := recipe.(PotionContainerChange)
-	p, okTwo := recipe.(Potion)
+	change, containerChange := recipe.(PotionContainerChange)
+	_, exactPotion := recipe.(Potion)
 
-	if okTwo {
-		stack := p.Input()[1].(item.Stack)
+	if exactPotion || change.vanilla {
+		stack := recipe.Input()[1].(item.Stack)
 		name, _ := stack.Item().EncodeItem()
 		reagent[name] = stack
 	}
 
-	if ok || okTwo {
+	if containerChange || exactPotion {
 		input := make([]world.Item, len(recipe.Input()))
 		for i, stack := range recipe.Input() {
 			if s, ok := stack.(item.Stack); ok {
 				input[i] = s.Item()
 			}
 		}
-		hash := hashItems(input, !ok)
+		hash := hashItems(input, !containerChange)
 
 		block := recipe.Block()
 		if index[block] == nil {
 			index[block] = make(map[string]Recipe)
 		}
-		index[block][hash] = recipe
+		if !change.vanilla || index[block][hash] == nil {
+			index[block][hash] = recipe
+		}
 	}
 }
 
@@ -103,8 +105,11 @@ func performBrewing(blockInd map[string]Recipe, input ...world.Item) (output []i
 		if name != source {
 			continue
 		}
-		if change.vanilla && potion.From(int32(meta)).HasUnimplementedEffects() {
-			return nil, false
+		if change.vanilla {
+			variant := potion.From(int32(meta))
+			if int16(variant.Uint8()) != meta || variant.HasUnimplementedEffects() || !slices.Contains(potion.All(), variant) {
+				return nil, false
+			}
 		}
 		out := change.Output()[0]
 		target, _ := out.Item().EncodeItem()
