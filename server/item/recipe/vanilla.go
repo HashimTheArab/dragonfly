@@ -4,6 +4,7 @@ import (
 	_ "embed"
 
 	"github.com/df-mc/dragonfly/server/item"
+	"github.com/df-mc/dragonfly/server/item/potion"
 	"github.com/df-mc/dragonfly/server/world"
 	"github.com/google/uuid"
 	"github.com/sandertv/gophertunnel/minecraft/nbt"
@@ -161,6 +162,11 @@ func registerVanilla() {
 		}})
 	}
 
+	registerVanillaPotions()
+	RegisterDynamic(NewDecoratedPotRecipe())
+}
+
+func registerVanillaPotions() {
 	var potionRecipes struct {
 		Potions          []potionRecipe                `nbt:"potions"`
 		ContainerChanges []potionContainerChangeRecipe `nbt:"container_changes"`
@@ -171,37 +177,37 @@ func registerVanilla() {
 	}
 
 	for _, r := range potionRecipes.Potions {
-		input, ok := r.Input.Item()
-		reagent, okTwo := r.Reagent.Item()
-		output, okThree := r.Output.Stack()
-		if !ok || !okTwo || !okThree {
-			// This can be expected to happen - refer to the comment above.
+		if potion.From(r.Output.Meta).HasUnimplementedEffects() {
 			continue
 		}
-
-		Register(Potion{recipe{
-			input:  []Item{input, reagent},
-			output: []item.Stack{output},
-			block:  "brewing_stand",
-		}})
+		input, inputOK := r.Input.Item()
+		reagent, reagentOK := r.Reagent.Item()
+		output, outputOK := r.Output.Stack()
+		if inputOK && reagentOK && outputOK {
+			Register(NewPotion(input, reagent, output))
+		}
 	}
 
 	for _, c := range potionRecipes.ContainerChanges {
-		input, ok := world.ItemByName(c.Input, 0)
-		reagent, okTwo := c.Reagent.Item()
-		output, okThree := world.ItemByName(c.Output, 0)
-		if !ok || !okTwo || !okThree {
-			// This can be expected to happen - refer to the comment above.
+		reagent, ok := c.Reagent.Item()
+		if !ok {
 			continue
 		}
-
-		Register(PotionContainerChange{recipe{
-			input:  []Item{item.NewStack(input, 1), reagent},
-			output: []item.Stack{item.NewStack(output, 1)},
-			block:  "brewing_stand",
-		}})
+		reagentStack := reagent.(item.Stack)
+		for _, variant := range potion.All() {
+			if variant.HasUnimplementedEffects() {
+				continue
+			}
+			meta := int16(variant.Uint8())
+			input, inputOK := world.ItemByName(c.Input, meta)
+			output, outputOK := world.ItemByName(c.Output, meta)
+			if !inputOK || !outputOK {
+				continue
+			}
+			recipe := NewPotion(item.NewStack(input, 1), reagentStack, item.NewStack(output, 1))
+			if _, exists := index[recipe.Block()][hashItems([]world.Item{input, reagentStack.Item()}, true)]; !exists {
+				Register(recipe)
+			}
+		}
 	}
-
-	// Register dynamic recipes
-	RegisterDynamic(NewDecoratedPotRecipe())
 }

@@ -119,7 +119,7 @@ func inertPotion(it world.Item) bool {
 	case item.Arrow:
 		p = it.Tip
 	}
-	return len(p.Effects()) == 0 && len(p.EffectDescriptions()) > 0
+	return p.HasUnimplementedEffects()
 }
 
 // VanillaItems returns the creative groups and items from Minecraft's embedded

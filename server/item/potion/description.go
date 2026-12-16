@@ -22,28 +22,36 @@ type EffectDescription struct {
 
 // EffectDescriptions describes the effects given by drinking the potion.
 func (p Potion) EffectDescriptions() []EffectDescription {
-	var clientOnly effect.MetadataType
-	duration := 3 * time.Minute
-	switch p {
-	case WindCharging():
-		clientOnly = effect.WindCharged
-	case Weaving():
-		clientOnly = effect.Weaving
-	case Oozing():
-		clientOnly = effect.Oozing
-	case Infestation():
-		clientOnly = effect.Infested
-	case Freezing():
-		clientOnly, duration = effect.Freezing, 45*time.Second
-	case LongFreezing():
-		clientOnly, duration = effect.Freezing, 90*time.Second
-	}
-	if clientOnly != nil {
-		return []EffectDescription{{Metadata: clientOnly.Metadata(), Level: 1, Duration: duration}}
+	if typ, duration := p.unimplementedEffect(); typ != nil {
+		return []EffectDescription{{Metadata: typ.Metadata(), Level: 1, Duration: duration}}
 	}
 	var descriptions []EffectDescription
 	for _, e := range p.Effects() {
 		descriptions = append(descriptions, EffectDescription{Metadata: e.Type().Metadata(), Level: e.Level(), Duration: e.Duration()})
 	}
 	return descriptions
+}
+
+// HasUnimplementedEffects reports whether the potion's effects lack server behaviour.
+func (p Potion) HasUnimplementedEffects() bool {
+	typ, _ := p.unimplementedEffect()
+	return typ != nil
+}
+
+func (p Potion) unimplementedEffect() (effect.MetadataType, time.Duration) {
+	switch p {
+	case WindCharging():
+		return effect.WindCharged, 3 * time.Minute
+	case Weaving():
+		return effect.Weaving, 3 * time.Minute
+	case Oozing():
+		return effect.Oozing, 3 * time.Minute
+	case Infestation():
+		return effect.Infested, 3 * time.Minute
+	case Freezing():
+		return effect.Freezing, 45 * time.Second
+	case LongFreezing():
+		return effect.Freezing, 90 * time.Second
+	}
+	return nil, 0
 }

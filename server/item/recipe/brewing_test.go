@@ -6,7 +6,6 @@ import (
 	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/item/potion"
 	"github.com/df-mc/dragonfly/server/world"
-	"github.com/sandertv/gophertunnel/minecraft/nbt"
 )
 
 // brewingTestNetherWart supplies the block-backed reagent without importing block,
@@ -23,36 +22,16 @@ func vanillaBrewingRecipes(t *testing.T) []Recipe {
 	if _, ok := world.ItemByName("minecraft:nether_wart", 0); !ok {
 		world.RegisterItem(brewingTestNetherWart{})
 	}
+	if _, ok := world.ItemByName("minecraft:redstone", 0); !ok {
+		world.RegisterItem(item.RedstoneWire{})
+	}
 	previousRecipes, previousDynamic, previousIndex, previousReagent := recipes, dynamicRecipes, index, reagent
 	recipes, dynamicRecipes = nil, nil
 	index, reagent = make(map[string]map[string]Recipe), make(map[string]item.Stack)
 	t.Cleanup(func() {
 		recipes, dynamicRecipes, index, reagent = previousRecipes, previousDynamic, previousIndex, previousReagent
 	})
-	var data struct {
-		Potions          []potionRecipe                `nbt:"potions"`
-		ContainerChanges []potionContainerChangeRecipe `nbt:"container_changes"`
-	}
-	if err := nbt.Unmarshal(vanillaPotionData, &data); err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range data.Potions {
-		input, inputOK := entry.Input.Item()
-		reagent, reagentOK := entry.Reagent.Item()
-		output, outputOK := entry.Output.Stack()
-		if inputOK && reagentOK && outputOK {
-			Register(NewPotion(input, reagent, output))
-		}
-	}
-	for _, entry := range data.ContainerChanges {
-		input, inputOK := world.ItemByName(entry.Input, 0)
-		reagent, reagentOK := entry.Reagent.Item()
-		output, outputOK := world.ItemByName(entry.Output, 0)
-		stack, stackOK := reagent.(item.Stack)
-		if inputOK && reagentOK && outputOK && stackOK {
-			Register(NewPotionContainerChange(input, output, stack))
-		}
-	}
+	registerVanillaPotions()
 	return Recipes()
 }
 
@@ -143,4 +122,37 @@ func TestBrewingSteps_UnbrewableOutput(t *testing.T) {
 			t.Fatalf("BrewingSteps to %v = %v, %v; want no route", output, steps, ok)
 		}
 	}
+}
+
+func TestBrewingSteps_UnimplementedEffects(t *testing.T) {
+	available := vanillaBrewingRecipes(t)
+	freezing := item.Potion{Type: potion.Freezing()}
+	for _, test := range []struct {
+		output  world.Item
+		reagent world.Item
+	}{
+		{item.Potion{Type: potion.LongFreezing()}, item.RedstoneWire{}},
+		{item.SplashPotion{Type: potion.Freezing()}, item.Gunpowder{}},
+	} {
+		if steps, ok := BrewingSteps(freezing, test.output, available); ok {
+			t.Errorf("vanilla brewing advertised a route to %v: %v", test.output, steps)
+		}
+		if output, ok := Perform("brewing_stand", freezing, test.reagent); ok {
+			t.Errorf("vanilla brewing produced %v from %v", output, test.reagent)
+		}
+	}
+	splash := item.SplashPotion{Type: potion.Freezing()}
+	remote := NewPotionContainerChange(item.Potion{}, item.SplashPotion{}, item.NewStack(item.Gunpowder{}, 1))
+	if steps, ok := BrewingSteps(&freezing, splash, []Recipe{remote}); !ok || len(steps) != 1 {
+		t.Fatalf("remote brewing to %v = %v, %v; want one step", splash, steps, ok)
+	}
+
+	healing := item.Potion{Type: potion.Healing()}
+	reagent := item.RedstoneWire{}
+	Register(NewPotion(item.NewStack(freezing, 1), item.NewStack(reagent, 1), item.NewStack(healing, 1)))
+	out, ok := Perform("brewing_stand", &freezing, reagent)
+	if !ok || len(out) != 1 {
+		t.Fatalf("custom brewing = %v, %v; want one result", out, ok)
+	}
+	assertBrewingItem(t, out[0].Item(), healing)
 }
