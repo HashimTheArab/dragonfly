@@ -113,6 +113,7 @@ const (
 //
 // Layout (uint16):
 // - bits 0..3: boolean flags (blockFlag*).
+// - bits 4..7: minimum possible light filtering (0-15).
 // - bits 8..11: 4-bit light emission level (0-15).
 // - bits 12..15: 4-bit light filtering level (0-15).
 //
@@ -134,9 +135,12 @@ func (b *blockInfo) setLight(light uint8) {
 }
 
 func (b *blockInfo) setLightFilter(light uint8) {
-	// Overwrite the 4-bit light filtering field.
-	*b &^= blockInfo(0xF) << 12
-	*b |= blockInfo(light&0xF) << 12
+	b.setLightFilterRange(light, light)
+}
+
+func (b *blockInfo) setLightFilterRange(minimum, maximum uint8) {
+	*b &^= (blockInfo(0xF) << 4) | (blockInfo(0xF) << 12)
+	*b |= (blockInfo(minimum&0xF) << 4) | (blockInfo(maximum&0xF) << 12)
 }
 
 func (b blockInfo) getLight() uint8 {
@@ -210,6 +214,15 @@ func (br *BasicBlockRegistry) FilteringBlock(rid uint32) uint8 {
 		panic("BlockRegistry.FilteringBlock called on non finalized BlockRegistry")
 	}
 	return br.blockInfoOrDefault(rid).getLightFilter()
+}
+
+// MinimumFilteringBlock reports the lowest possible filtering for a runtime
+// ID, including any custom permutation whose condition could not be resolved.
+func (br *BasicBlockRegistry) MinimumFilteringBlock(rid uint32) uint8 {
+	if !br.finalized {
+		panic("BlockRegistry.MinimumFilteringBlock called on non finalized BlockRegistry")
+	}
+	return uint8((br.blockInfoOrDefault(rid) >> 4) & 0xF)
 }
 
 func (br *BasicBlockRegistry) LightBlock(rid uint32) uint8 {
@@ -383,7 +396,7 @@ func (br *BasicBlockRegistry) addCustomBlockState(s BlockState, light stateLight
 	}
 	info := defaultUnknownBlockInfo()
 	info.setLight(light.emission)
-	info.setLightFilter(light.dampening)
+	info.setLightFilterRange(light.minimumDampening, light.dampening)
 	br.blockInfos = append(br.blockInfos, info)
 	br.ridsToNetworkhash = append(br.ridsToNetworkhash, 0)
 	scratch = br.assignNetworkHashLocked(rid, s.Name, s.Properties, scratch)
@@ -588,7 +601,9 @@ func (br *BasicBlockRegistry) finalizeLocked() {
 
 		info := defaultUnknownBlockInfo()
 		// Default to fully opaque. Blocks that implement lightDiffuser may override this (e.g., air -> 0, leaves -> 1-14).
-		if diffuser, ok := b.(lightDiffuser); ok {
+		if unknown, ok := b.(unknownBlock); ok && unknown.light.known {
+			info.setLightFilterRange(unknown.light.minimumDampening, unknown.light.dampening)
+		} else if diffuser, ok := b.(lightDiffuser); ok {
 			info.setLightFilter(diffuser.LightDiffusionLevel())
 		}
 		if unknown, ok := b.(unknownBlock); ok && unknown.light.uncertain {

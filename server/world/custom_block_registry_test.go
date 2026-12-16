@@ -296,32 +296,39 @@ func TestAddCustomBlocks_AdvertisedLightEmission(t *testing.T) {
 		properties map[string]any
 		want       uint8
 		dampening  uint8
+		minimum    uint8
 		uncertain  bool
 	}{
-		{"no light", map[string]any{"components": map[string]any{}}, 0, 15, false},
-		{"component", map[string]any{"components": light(uint8(12))}, 12, 15, false},
-		{"above the maximum", map[string]any{"components": light(uint8(200))}, 15, 15, false},
-		{"tag the client ignores", map[string]any{"components": light(int32(12))}, 0, 15, false},
+		{"no light", map[string]any{"components": map[string]any{}}, 0, 15, 15, false},
+		{"component", map[string]any{"components": light(uint8(12))}, 12, 15, 15, false},
+		{"above the maximum", map[string]any{"components": light(uint8(200))}, 15, 15, 15, false},
+		{"tag the client ignores", map[string]any{"components": light(int32(12))}, 0, 15, 15, false},
 		{"unresolved permutation", map[string]any{
 			"components":   light(uint8(3)),
 			"permutations": []any{map[string]any{"condition": "q.block_state('test:lit')", "components": light(uint8(9))}},
-		}, 9, 15, true},
+		}, 9, 15, 15, true},
 		{"unresolved permutations with different levels", map[string]any{
 			"components": light(uint8(15)),
 			"permutations": []any{
 				map[string]any{"condition": "q.unresolved()", "components": light(uint8(0))},
 				map[string]any{"condition": "q.unsupported()", "components": light(uint8(15))},
 			},
-		}, 15, 15, true},
+		}, 15, 15, 15, true},
 		{"clear block", map[string]any{
 			"components": map[string]any{"minecraft:light_dampening": map[string]any{"lightLevel": uint8(0)}},
-		}, 0, 0, false},
+		}, 0, 0, 0, false},
 		{"clear matching permutation", map[string]any{
 			"permutations": []any{map[string]any{
 				"condition":  "true",
 				"components": map[string]any{"minecraft:light_dampening": map[string]any{"lightLevel": uint8(0)}},
 			}},
-		}, 0, 0, false},
+		}, 0, 0, 0, false},
+		{"unresolved clear permutation", map[string]any{
+			"permutations": []any{map[string]any{
+				"condition":  "q.unresolved()",
+				"components": map[string]any{"minecraft:light_dampening": map[string]any{"lightLevel": uint8(0)}},
+			}},
+		}, 0, 15, 0, false},
 		{"state-specific emission", map[string]any{
 			"properties": []any{map[string]any{"name": "test:lit", "enum": []uint8{0, 1}}},
 			"components": light(uint8(3)),
@@ -330,7 +337,7 @@ func TestAddCustomBlocks_AdvertisedLightEmission(t *testing.T) {
 				map[string]any{"condition": "query.block_state('test:lit') == false", "components": light(uint8(0))},
 				map[string]any{"condition": "q.block_state('test:lit') && 2 > 1", "components": light(uint8(9))},
 			},
-		}, 0, 15, false},
+		}, 0, 15, 15, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			entries := []protocol.BlockEntry{{Name: "test:lamp", Properties: test.properties}}
@@ -365,6 +372,9 @@ func TestAddCustomBlocks_AdvertisedLightEmission(t *testing.T) {
 					}
 					if got := registry.FilteringBlock(rid); got != test.dampening {
 						t.Errorf("FilteringBlock = %d, want %d", got, test.dampening)
+					}
+					if got := registry.(*BasicBlockRegistry).MinimumFilteringBlock(rid); got != test.minimum {
+						t.Errorf("MinimumFilteringBlock = %d, want %d", got, test.minimum)
 					}
 				}
 			}

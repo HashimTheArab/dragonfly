@@ -183,8 +183,8 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 		err := space.forEach(func(properties map[string]any) error {
 			var stateErr error
 			minEmission, maxEmission := space.emission.bounds(properties)
-			minDampening, _ := space.dampening.bounds(properties)
-			light := stateLight{emission: maxEmission, dampening: minDampening, known: true, uncertain: minEmission != maxEmission}
+			minDampening, maxDampening := space.dampening.bounds(properties)
+			light := stateLight{emission: maxEmission, dampening: maxDampening, minimumDampening: minDampening, known: true, uncertain: minEmission != maxEmission}
 			scratch, stateErr = basicRegistry.addCustomBlockState(BlockState{Name: space.name, Properties: properties}, light, space.known, scratch)
 			return stateErr
 		})
