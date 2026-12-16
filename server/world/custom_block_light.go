@@ -22,13 +22,15 @@ type customLightRule struct {
 	lowest, level uint8
 }
 
-func readCustomBlockLight(definition map[string]any, states int, budget *int) customBlockLight {
+func readCustomBlockLight(definition map[string]any, component, tag string, fallback uint8, states int, budget *int) customBlockLight {
 	level := func(definition map[string]any) (uint8, bool) {
 		components, _ := definition["components"].(map[string]any)
-		raw, present := components["minecraft:light_emission"]
-		light, _ := raw.(map[string]any)
-		value, _ := light["emission"].(uint8)
-		return min(value, 15), present
+		light, _ := components[component].(map[string]any)
+		value, ok := light[tag].(uint8)
+		if !ok {
+			return fallback, false
+		}
+		return min(value, 15), true
 	}
 	base, _ := level(definition)
 	light := customBlockLight{base: base}
@@ -100,9 +102,9 @@ func compileCustomLightCondition(source string) (*molang.Program, map[float64]st
 	return program, names
 }
 
-func (light customBlockLight) emission(properties map[string]any) (level uint8, uncertain bool) {
-	// Later matching permutations replace earlier components. An unresolved
-	// condition may emit, so keep its upper bound for light planning.
+func (light customBlockLight) bounds(properties map[string]any) (minLevel, maxLevel uint8) {
+	// Later matching permutations replace earlier components. Retain both
+	// possibilities for any preceding condition we could not evaluate.
 	lowest, highest := uint8(15), uint8(0)
 	for _, rule := range slices.Backward(light.rules) {
 		if rule.program == nil {
@@ -134,8 +136,8 @@ func (light customBlockLight) emission(properties map[string]any) (level uint8, 
 		if !known {
 			lowest, highest = min(lowest, rule.lowest), max(highest, rule.level)
 		} else if match {
-			return max(highest, rule.level), lowest < rule.level || highest > rule.level
+			return min(lowest, rule.level), max(highest, rule.level)
 		}
 	}
-	return max(highest, light.base), lowest < light.base || highest > light.base
+	return min(lowest, light.base), max(highest, light.base)
 }

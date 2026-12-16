@@ -45,9 +45,9 @@ type customBlockStateSpace struct {
 	name   string
 	states []customBlockState
 	// spare is the bits below 16 that no state keeps; each value of them repeats every state.
-	spare uint32
-	known bool // the registry already held the block, so only its missing states are added
-	light customBlockLight
+	spare               uint32
+	known               bool // the registry already held the block, so only its missing states are added
+	emission, dampening customBlockLight
 }
 
 type customBlockState struct {
@@ -173,7 +173,8 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 			return fmt.Errorf("custom block %s: %d custom states cost %d units, over the limit of %d", entry.Name, states, cost, maxCustomBlockCost)
 		}
 		space.known = basicRegistry.hasBlock(entry.Name)
-		space.light = readCustomBlockLight(entry.Properties, space.count(), &lightBudget)
+		space.emission = readCustomBlockLight(entry.Properties, "minecraft:light_emission", "emission", 0, space.count(), &lightBudget)
+		space.dampening = readCustomBlockLight(entry.Properties, "minecraft:light_dampening", "lightLevel", 15, space.count(), &lightBudget)
 		spaces = append(spaces, space)
 	}
 
@@ -181,8 +182,10 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 	for _, space := range spaces {
 		err := space.forEach(func(properties map[string]any) error {
 			var stateErr error
-			level, uncertain := space.light.emission(properties)
-			scratch, stateErr = basicRegistry.addCustomBlockState(BlockState{Name: space.name, Properties: properties}, level, uncertain, space.known, scratch)
+			minEmission, maxEmission := space.emission.bounds(properties)
+			minDampening, _ := space.dampening.bounds(properties)
+			light := stateLight{emission: maxEmission, dampening: minDampening, known: true, uncertain: minEmission != maxEmission}
+			scratch, stateErr = basicRegistry.addCustomBlockState(BlockState{Name: space.name, Properties: properties}, light, space.known, scratch)
 			return stateErr
 		})
 		if err != nil {
