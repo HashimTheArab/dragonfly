@@ -44,20 +44,3 @@ func (p Potion) EncodeItem() (name string, meta int16) {
 func (p Potion) EffectDescriptions() []potion.EffectDescription {
 	return p.Type.EffectDescriptions()
 }
-
-func HasUnimplementedPotionEffect(it world.Item) bool {
-	var p potion.Potion
-	switch it := it.(type) {
-	case Potion:
-		p = it.Type
-	case SplashPotion:
-		p = it.Type
-	case LingeringPotion:
-		p = it.Type
-	case Arrow:
-		p = it.Tip
-	default:
-		return false
-	}
-	return len(p.Effects()) == 0 && len(p.EffectDescriptions()) > 0
-}

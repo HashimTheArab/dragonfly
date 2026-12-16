@@ -69,9 +69,6 @@ func Perform(block string, input ...world.Item) (output []item.Stack, ok bool) {
 		// Block specific index didn't exist.
 		return nil, false
 	}
-	if slices.ContainsFunc(input, item.HasUnimplementedPotionEffect) {
-		return nil, false
-	}
 	return performBrewing(blockInd, input...)
 }
 

@@ -161,13 +161,6 @@ func registerVanilla() {
 		}})
 	}
 
-	registerVanillaPotions()
-
-	// Register dynamic recipes
-	RegisterDynamic(NewDecoratedPotRecipe())
-}
-
-func registerVanillaPotions() {
 	var potionRecipes struct {
 		Potions          []potionRecipe                `nbt:"potions"`
 		ContainerChanges []potionContainerChangeRecipe `nbt:"container_changes"`
@@ -183,9 +176,6 @@ func registerVanillaPotions() {
 		output, okThree := r.Output.Stack()
 		if !ok || !okTwo || !okThree {
 			// This can be expected to happen - refer to the comment above.
-			continue
-		}
-		if item.HasUnimplementedPotionEffect(output.Item()) {
 			continue
 		}
 
@@ -211,4 +201,7 @@ func registerVanillaPotions() {
 			block:  "brewing_stand",
 		}})
 	}
+
+	// Register dynamic recipes
+	RegisterDynamic(NewDecoratedPotRecipe())
 }
