@@ -224,16 +224,20 @@ func readAnvilCost(m map[string]any, s *Stack) {
 // skipping entries without a short ID. Stack decoding filters unregistered IDs.
 func NBTEnchantments(m map[string]any) iter.Seq2[int16, int16] {
 	return func(yield func(int16, int16) bool) {
-		enchantments, ok := m["ench"].([]map[string]any)
-		if !ok {
-			for _, e := range nbtSlice(m, "ench") {
-				if v, ok := e.(map[string]any); ok {
-					enchantments = append(enchantments, v)
+		emit := func(entry map[string]any) bool {
+			id, ok := entry["id"].(int16)
+			return !ok || yield(id, nbtInt16(entry, "lvl"))
+		}
+		if entries, ok := m["ench"].([]map[string]any); ok {
+			for _, entry := range entries {
+				if !emit(entry) {
+					return
 				}
 			}
+			return
 		}
-		for _, ench := range enchantments {
-			if id, ok := ench["id"].(int16); ok && !yield(id, nbtInt16(ench, "lvl")) {
+		for _, value := range nbtSlice(m, "ench") {
+			if entry, ok := value.(map[string]any); ok && !emit(entry) {
 				return
 			}
 		}
