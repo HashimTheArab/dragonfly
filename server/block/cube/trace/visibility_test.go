@@ -112,3 +112,15 @@ func TestValidBlockRay(t *testing.T) {
 		}
 	}
 }
+
+func TestWallOutline(t *testing.T) {
+	wall := block.Wall{NorthConnection: block.ShortWallConnection(), SouthConnection: block.ShortWallConnection()}
+	start, end := mgl64.Vec3{.5, 2, .5}, mgl64.Vec3{.5, 0, .5}
+	hit, ok := trace.BlockIntercept(cube.Pos{}, nil, wall, start, end)
+	if !ok || hit.Position().Y() != .8125 {
+		t.Fatalf("top hit = %v, want low wall outline", hit)
+	}
+	if trace.BlockIntersects(cube.Pos{}, nil, wall, start, mgl64.Vec3{.5, .9, .5}) {
+		t.Fatal("ray above low wall hit its collision extension")
+	}
+}
