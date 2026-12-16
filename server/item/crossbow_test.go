@@ -18,6 +18,8 @@ func TestClassifyUseContinuation(t *testing.T) {
 		{name: "loaded crossbow", item: Crossbow{Item: NewStack(Arrow{}, 1)}, want: UseContinuationInstant},
 		{name: "unloaded crossbow pointer", item: &Crossbow{}, want: UseContinuationContinued},
 		{name: "loaded crossbow pointer", item: &Crossbow{Item: NewStack(Arrow{}, 1)}, want: UseContinuationInstant},
+		{name: "fishing rod", item: FishingRod{}, want: UseContinuationInstant},
+		{name: "fishing rod pointer", item: &FishingRod{}, want: UseContinuationInstant},
 		{name: "glass bottle", item: GlassBottle{}, want: UseContinuationInstant},
 		{name: "glass bottle pointer", item: &GlassBottle{}, want: UseContinuationInstant},
 		{name: "bowl", item: Bowl{}, want: UseContinuationInstant},
