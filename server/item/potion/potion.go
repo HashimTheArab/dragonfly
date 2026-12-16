@@ -245,6 +245,16 @@ func Infestation() Potion {
 	return Potion{46}
 }
 
+// Freezing ...
+func Freezing() Potion {
+	return Potion{47}
+}
+
+// LongFreezing ...
+func LongFreezing() Potion {
+	return Potion{48}
+}
+
 // From returns a Potion by the ID given.
 func From(id int32) Potion {
 	return Potion{potion(id)}
@@ -360,5 +370,6 @@ func All() []Potion {
 		StrongPoison(), Regeneration(), LongRegeneration(), StrongRegeneration(), Strength(), LongStrength(),
 		StrongStrength(), Weakness(), LongWeakness(), Wither(), TurtleMaster(), LongTurtleMaster(), StrongTurtleMaster(),
 		SlowFalling(), LongSlowFalling(), StrongSlowness(), WindCharging(), Weaving(), Oozing(), Infestation(),
+		Freezing(), LongFreezing(),
 	}
 }

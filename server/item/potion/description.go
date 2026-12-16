@@ -23,6 +23,7 @@ type EffectDescription struct {
 // EffectDescriptions describes the effects given by drinking the potion.
 func (p Potion) EffectDescriptions() []EffectDescription {
 	var clientOnly effect.MetadataType
+	duration := 3 * time.Minute
 	switch p {
 	case WindCharging():
 		clientOnly = effect.WindCharged
@@ -32,9 +33,13 @@ func (p Potion) EffectDescriptions() []EffectDescription {
 		clientOnly = effect.Oozing
 	case Infestation():
 		clientOnly = effect.Infested
+	case Freezing():
+		clientOnly, duration = effect.Freezing, 45*time.Second
+	case LongFreezing():
+		clientOnly, duration = effect.Freezing, 90*time.Second
 	}
 	if clientOnly != nil {
-		return []EffectDescription{{Metadata: clientOnly.Metadata(), Level: 1, Duration: 3 * time.Minute}}
+		return []EffectDescription{{Metadata: clientOnly.Metadata(), Level: 1, Duration: duration}}
 	}
 	var descriptions []EffectDescription
 	for _, e := range p.Effects() {

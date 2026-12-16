@@ -22,6 +22,8 @@ func TestPotion_EffectDescriptionsByBottle(t *testing.T) {
 		{"minecraft:splash_potion", 44, potion.EffectDescription{Metadata: effect.Weaving.Metadata(), Level: 1, Duration: 3 * time.Minute}},
 		{"minecraft:potion", 45, potion.EffectDescription{Metadata: effect.Oozing.Metadata(), Level: 1, Duration: 3 * time.Minute}},
 		{"minecraft:lingering_potion", 46, potion.EffectDescription{Metadata: effect.Infested.Metadata(), Level: 1, Duration: 45 * time.Second}},
+		{"minecraft:potion", 47, potion.EffectDescription{Metadata: effect.Freezing.Metadata(), Level: 1, Duration: 45 * time.Second}},
+		{"minecraft:splash_potion", 48, potion.EffectDescription{Metadata: effect.Freezing.Metadata(), Level: 1, Duration: 90 * time.Second}},
 	} {
 		it, _ := world.ItemByName(tc.bottle, tc.meta)
 		described, ok := it.(interface {
