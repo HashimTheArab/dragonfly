@@ -99,13 +99,13 @@ func compileCustomLightCondition(source string) (*molang.Program, map[float64]st
 	return program, names
 }
 
-func (light customBlockLight) emission(properties map[string]any) uint8 {
+func (light customBlockLight) emission(properties map[string]any) (level uint8, uncertain bool) {
 	// Later matching permutations replace earlier components. An unresolved
 	// condition may emit, so keep its upper bound for light planning.
-	var possible uint8
+	lowest, highest := uint8(15), uint8(0)
 	for _, rule := range slices.Backward(light.rules) {
 		if rule.program == nil {
-			possible = max(possible, rule.level)
+			lowest, highest = min(lowest, rule.level), max(highest, rule.level)
 			continue
 		}
 		known := true
@@ -131,10 +131,10 @@ func (light customBlockLight) emission(properties map[string]any) uint8 {
 		}}
 		match := rule.program.Run(&context) != 0
 		if !known {
-			possible = max(possible, rule.level)
+			lowest, highest = min(lowest, rule.level), max(highest, rule.level)
 		} else if match {
-			return max(possible, rule.level)
+			return max(highest, rule.level), lowest < rule.level || highest > rule.level
 		}
 	}
-	return max(possible, light.base)
+	return max(highest, light.base), lowest < light.base || highest > light.base
 }

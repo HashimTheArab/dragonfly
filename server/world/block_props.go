@@ -30,6 +30,8 @@ type stateLight struct {
 	emission, dampening uint8
 	// known is false for a state the shared data lacks.
 	known bool
+	// uncertain marks an upper bound from custom permutations that could not be resolved.
+	uncertain bool
 }
 
 // vanillaBlockProperties keeps the first state's friction and the lowest light

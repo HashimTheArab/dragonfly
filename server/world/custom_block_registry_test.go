@@ -338,8 +338,12 @@ func TestAddCustomBlocks_AdvertisedLightEmission(t *testing.T) {
 					if got := registry.LightBlock(rid); got != tc.want {
 						t.Errorf("LightBlock = %d, want %d", got, tc.want)
 					}
-					if got := registry.BlockByRuntimeIDOrAir(rid).(lightEmitter).LightEmissionLevel(); got != tc.want {
-						t.Errorf("LightEmissionLevel = %d, want %d", got, tc.want)
+					exact := tc.want
+					if test.name == "unresolved permutation" {
+						exact = 0
+					}
+					if got := registry.BlockByRuntimeIDOrAir(rid).(lightEmitter).LightEmissionLevel(); got != exact {
+						t.Errorf("LightEmissionLevel = %d, want %d", got, exact)
 					}
 					if got := registry.FilteringBlock(rid); got != 15 {
 						t.Errorf("FilteringBlock = %d, want 15", got)

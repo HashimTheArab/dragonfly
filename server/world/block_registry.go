@@ -357,7 +357,7 @@ func repeatableState(b Block) bool {
 // one its network hash resolves to.
 // emission is the light level the block's definition advertises.
 // skipKnown skips a state already registered, for a block the registry held before.
-func (br *BasicBlockRegistry) addCustomBlockState(s BlockState, emission uint8, skipKnown bool, scratch []byte) ([]byte, error) {
+func (br *BasicBlockRegistry) addCustomBlockState(s BlockState, emission uint8, uncertain, skipKnown bool, scratch []byte) ([]byte, error) {
 	br.mu.Lock()
 	defer br.mu.Unlock()
 
@@ -371,7 +371,7 @@ func (br *BasicBlockRegistry) addCustomBlockState(s BlockState, emission uint8, 
 	rid := uint32(len(br.blocks))
 	b := newUnknownBlock(s)
 	if emission > 0 {
-		b.light = stateLight{emission: emission, dampening: b.LightDiffusionLevel(), known: true}
+		b.light = stateLight{emission: emission, dampening: b.LightDiffusionLevel(), known: true, uncertain: uncertain}
 	}
 	br.blocks = append(br.blocks, b)
 	br.stateRuntimeIDs[h] = rid
@@ -592,7 +592,9 @@ func (br *BasicBlockRegistry) finalizeLocked() {
 		if diffuser, ok := b.(lightDiffuser); ok {
 			info.setLightFilter(diffuser.LightDiffusionLevel())
 		}
-		if emitter, ok := b.(lightEmitter); ok {
+		if unknown, ok := b.(unknownBlock); ok && unknown.light.uncertain {
+			info.setLight(unknown.light.emission)
+		} else if emitter, ok := b.(lightEmitter); ok {
 			info.setLight(emitter.LightEmissionLevel())
 		}
 		if _, ok := b.(NBTer); ok {

@@ -181,7 +181,8 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 	for _, space := range spaces {
 		err := space.forEach(func(properties map[string]any) error {
 			var stateErr error
-			scratch, stateErr = basicRegistry.addCustomBlockState(BlockState{Name: space.name, Properties: properties}, space.light.emission(properties), space.known, scratch)
+			level, uncertain := space.light.emission(properties)
+			scratch, stateErr = basicRegistry.addCustomBlockState(BlockState{Name: space.name, Properties: properties}, level, uncertain, space.known, scratch)
 			return stateErr
 		})
 		if err != nil {
