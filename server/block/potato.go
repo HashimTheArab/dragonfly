@@ -69,16 +69,10 @@ func (p Potato) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *world
 
 // BreakInfo ...
 func (p Potato) BreakInfo() BreakInfo {
-	drops := []cropDrop{{item: p, count: func(enchantments []item.Enchantment) int {
-		if p.Growth < 7 {
-			return 1
-		}
-		fortune := fortuneLevel(enchantments)
-		return rand.IntN(fortune+1) + 1 + fortuneBinomial(3+fortune)
-	}}}
+	drops := []cropDrop{rootCropDrop(p, p.Growth)}
 	if p.Growth >= 7 {
-		drops = append(drops, cropDrop{item: item.PoisonousPotato{}, count: func([]item.Enchantment) int {
-			if rand.Float64() < 0.02 {
+		drops = append(drops, cropDrop{item: item.PoisonousPotato{}, count: func(_ []item.Enchantment, roll func(int) int) int {
+			if roll(50) == 49 {
 				return 1
 			}
 			return 0
