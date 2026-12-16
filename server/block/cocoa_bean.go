@@ -74,9 +74,9 @@ func (c CocoaBean) RandomTick(pos cube.Pos, tx *world.Tx, r *rand.Rand) {
 
 // BreakInfo ...
 func (c CocoaBean) BreakInfo() BreakInfo {
-	return cropBreakInfo(0.2, anyEffective(item.TypeAxe, item.TypeSword), cropDrop{item: c, count: func([]item.Enchantment) int {
+	return cropBreakInfo(0.2, anyEffective(item.TypeAxe, item.TypeSword), cropDrop{item: c, count: func(_ []item.Enchantment, roll func(int) int) int {
 		if c.Age == 2 {
-			return rand.IntN(2) + 2
+			return roll(2) + 2
 		}
 		return 1
 	}}).withBlastResistance(3)

@@ -2,9 +2,11 @@ package block
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/df-mc/dragonfly/server/item"
+	"github.com/df-mc/dragonfly/server/item/enchantment"
 	"github.com/df-mc/dragonfly/server/world"
 )
 
@@ -12,7 +14,7 @@ import (
 // even when the count callback would omit it, without invoking that callback.
 func TestCropBreakInfo_PossibleDropsDoNotSample(t *testing.T) {
 	calls, count := 0, 0
-	info := cropBreakInfo(0, nothingEffective, cropDrop{item: item.PoisonousPotato{}, count: func([]item.Enchantment) int {
+	info := cropBreakInfo(0, nothingEffective, cropDrop{item: item.PoisonousPotato{}, count: func([]item.Enchantment, func(int) int) int {
 		calls++
 		return count
 	}})
@@ -43,28 +45,52 @@ func TestReplantable_PossibleDrops(t *testing.T) {
 	wheat, carrot, potato, beetroot := WheatSeeds{}, Carrot{}, Potato{}, BeetrootSeeds{}
 	wheat.Growth, carrot.Growth, potato.Growth, beetroot.Growth = 7, 7, 7, 7
 	tests := []struct {
-		name  string
-		plant Replantable
-		want  []string
+		name           string
+		plant          Replantable
+		want           []string
+		plain, fortune []int
 	}{
-		{"mature wheat", wheat, []string{"minecraft:wheat", "minecraft:wheat_seeds"}},
-		{"young wheat", WheatSeeds{}, []string{"minecraft:wheat_seeds"}},
-		{"mature beetroot", beetroot, []string{"minecraft:beetroot", "minecraft:beetroot_seeds"}},
-		{"young beetroot", BeetrootSeeds{}, []string{"minecraft:beetroot_seeds"}},
-		{"mature potato", potato, []string{"minecraft:poisonous_potato", "minecraft:potato"}},
-		{"young potato", Potato{}, []string{"minecraft:potato"}},
-		{"mature carrot", carrot, []string{"minecraft:carrot"}},
-		{"young carrot", Carrot{}, []string{"minecraft:carrot"}},
-		{"mature nether wart", NetherWart{Age: 3}, []string{"minecraft:nether_wart"}},
-		{"young nether wart", NetherWart{Age: 2}, []string{"minecraft:nether_wart"}},
-		{"mature cocoa", CocoaBean{Age: 2}, []string{"minecraft:cocoa_beans"}},
-		{"young cocoa", CocoaBean{Age: 1}, []string{"minecraft:cocoa_beans"}},
+		{"mature wheat", wheat, []string{"minecraft:wheat", "minecraft:wheat_seeds"}, []int{1, 3}, []int{1, 6}},
+		{"young wheat", WheatSeeds{}, []string{"minecraft:wheat_seeds"}, []int{1}, []int{1}},
+		{"mature beetroot", beetroot, []string{"minecraft:beetroot", "minecraft:beetroot_seeds"}, []int{1, 3}, []int{1, 6}},
+		{"young beetroot", BeetrootSeeds{}, []string{"minecraft:beetroot_seeds"}, []int{1}, []int{1}},
+		{"mature potato", potato, []string{"minecraft:poisonous_potato", "minecraft:potato"}, []int{1, 4}, []int{1, 10}},
+		{"young potato", Potato{}, []string{"minecraft:potato"}, []int{1}, []int{1}},
+		{"mature carrot", carrot, []string{"minecraft:carrot"}, []int{4}, []int{10}},
+		{"young carrot", Carrot{}, []string{"minecraft:carrot"}, []int{1}, []int{1}},
+		{"mature nether wart", NetherWart{Age: 3}, []string{"minecraft:nether_wart"}, []int{4}, []int{7}},
+		{"young nether wart", NetherWart{Age: 2}, []string{"minecraft:nether_wart"}, []int{1}, []int{1}},
+		{"mature cocoa", CocoaBean{Age: 2}, []string{"minecraft:cocoa_beans"}, []int{3}, []int{3}},
+		{"young cocoa", CocoaBean{Age: 1}, []string{"minecraft:cocoa_beans"}, []int{1}, []int{1}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			info := test.plant.BreakInfo()
 			if got := possibleDropNames(info); !slices.Equal(got, test.want) {
 				t.Fatalf("possible drops = %v, want %v", got, test.want)
+			}
+			for _, scenario := range []struct {
+				ench []item.Enchantment
+				want []int
+			}{
+				{nil, test.plain},
+				{[]item.Enchantment{item.NewEnchantment(enchantment.Fortune, 3)}, test.fortune},
+			} {
+				drops := info.MaxDrops(scenario.ench)
+				slices.SortFunc(drops, func(a, b item.Stack) int {
+					aid, _ := a.Item().EncodeItem()
+					bid, _ := b.Item().EncodeItem()
+					return strings.Compare(aid, bid)
+				})
+				if len(drops) != len(test.want) {
+					t.Fatalf("max drops = %v, want %v", drops, test.want)
+				}
+				for i, stack := range drops {
+					name, _ := stack.Item().EncodeItem()
+					if name != test.want[i] || stack.Count() != scenario.want[i] {
+						t.Fatalf("max drop %d = %s x%d, want %s x%d", i, name, stack.Count(), test.want[i], scenario.want[i])
+					}
+				}
 			}
 		})
 	}
@@ -104,6 +130,12 @@ func TestReplantable_AllStatesHavePossibleDrops(t *testing.T) {
 func TestCropBreakInfo_EmptyAndUnavailable(t *testing.T) {
 	if got := cropBreakInfo(0, nothingEffective).PossibleDrops; got == nil || len(got) != 0 {
 		t.Fatalf("empty definition metadata = %v, want a non-nil empty slice", got)
+	}
+	if got := cropBreakInfo(0, nothingEffective).MaxDrops(nil); got == nil || len(got) != 0 {
+		t.Fatalf("empty bounds = %v, want non-nil empty slice", got)
+	}
+	if (Stone{}).BreakInfo().MaxDrops != nil {
+		t.Fatal("stone has crop drop bounds")
 	}
 	if got := (Stone{}).BreakInfo().PossibleDrops; got != nil {
 		t.Fatalf("unavailable metadata = %v, want nil", got)

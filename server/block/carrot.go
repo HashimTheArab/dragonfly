@@ -64,13 +64,7 @@ func (c Carrot) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *world
 
 // BreakInfo ...
 func (c Carrot) BreakInfo() BreakInfo {
-	return cropBreakInfo(0, hoeEffective, cropDrop{item: c, count: func(enchantments []item.Enchantment) int {
-		if c.Growth < 7 {
-			return 1
-		}
-		fortune := fortuneLevel(enchantments)
-		return rand.IntN(fortune+1) + 1 + fortuneBinomial(3+fortune)
-	}})
+	return cropBreakInfo(0, hoeEffective, rootCropDrop(c, c.Growth))
 }
 
 // CompostChance ...
