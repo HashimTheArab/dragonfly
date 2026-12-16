@@ -17,9 +17,9 @@ type customBlockLight struct {
 }
 
 type customLightRule struct {
-	program *molang.Program
-	names   map[float64]string
-	level   uint8
+	program       *molang.Program
+	names         map[float64]string
+	lowest, level uint8
 }
 
 func readCustomBlockLight(definition map[string]any, states int, budget *int) customBlockLight {
@@ -39,12 +39,13 @@ func readCustomBlockLight(definition map[string]any, states int, budget *int) cu
 			continue
 		}
 		condition, _ := permutation["condition"].(string)
-		rule := customLightRule{level: value}
+		rule := customLightRule{lowest: value, level: value}
 		if cost := (len(condition) + 256) * states; len(condition) <= 1024 && cost <= *budget {
 			*budget -= cost
 			rule.program, rule.names = compileCustomLightCondition(condition)
 		}
 		if end := len(light.rules) - 1; rule.program == nil && end >= 0 && light.rules[end].program == nil {
+			light.rules[end].lowest = min(light.rules[end].lowest, rule.lowest)
 			light.rules[end].level = max(light.rules[end].level, rule.level)
 			continue
 		}
@@ -105,7 +106,7 @@ func (light customBlockLight) emission(properties map[string]any) (level uint8, 
 	lowest, highest := uint8(15), uint8(0)
 	for _, rule := range slices.Backward(light.rules) {
 		if rule.program == nil {
-			lowest, highest = min(lowest, rule.level), max(highest, rule.level)
+			lowest, highest = min(lowest, rule.lowest), max(highest, rule.level)
 			continue
 		}
 		known := true
@@ -131,7 +132,7 @@ func (light customBlockLight) emission(properties map[string]any) (level uint8, 
 		}}
 		match := rule.program.Run(&context) != 0
 		if !known {
-			lowest, highest = min(lowest, rule.level), max(highest, rule.level)
+			lowest, highest = min(lowest, rule.lowest), max(highest, rule.level)
 		} else if match {
 			return max(highest, rule.level), lowest < rule.level || highest > rule.level
 		}
