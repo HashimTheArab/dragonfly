@@ -16,6 +16,8 @@ const (
 // ClassifyUseContinuation returns Dragonfly's continued-use classification for it.
 func ClassifyUseContinuation(it world.Item) UseContinuation {
 	switch held := it.(type) {
+	case FishingRod, *FishingRod:
+		return UseContinuationInstant
 	case GlassBottle, *GlassBottle, Bowl, *Bowl:
 		// Consumption remainders have no held-use phase of their own.
 		return UseContinuationInstant
