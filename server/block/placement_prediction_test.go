@@ -332,6 +332,29 @@ func TestBlock_PlacementViewMirrorsLiquidDisplacement(t *testing.T) {
 		)
 	})
 
+	t.Run("merging a wet slab clears the water", func(t *testing.T) {
+		doubleSlab := stoneSlab
+		doubleSlab.Double = true
+		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{pos: stoneSlab})
+		src.liquids[pos] = sourceWater
+		view := newPlacementViewForTest(src)
+		view.SetBlock(pos, doubleSlab, nil)
+		if got, wet := view.Liquid(pos); wet {
+			t.Errorf("predicted double slab retained water: %v", got)
+		}
+
+		w := world.Config{Synchronous: true}.New()
+		defer w.Close()
+		runWorld(w, func(tx *world.Tx) {
+			tx.SetBlock(pos, stoneSlab, nil)
+			tx.SetLiquid(pos, sourceWater)
+			tx.SetBlock(pos, doubleSlab, nil)
+			if got, wet := tx.Liquid(pos); wet {
+				t.Errorf("double slab retained water: %v", got)
+			}
+		})
+	})
+
 	t.Run("later writes observe earlier layer changes", func(t *testing.T) {
 		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{pos: sourceWater})
 		view := newPlacementViewForTest(src)
@@ -433,8 +456,8 @@ func TestBlock_ReplacingPrimaryLiquidWithLichenClearsObsoleteLayer(t *testing.T)
 	src.liquids[pos] = flowing
 	view := newPlacementViewForTest(src)
 	view.SetBlock(pos, lichen, nil)
-	if got, found := PredictedBlockAt(view.changes, pos, 1); !found || got != (Air{}) {
-		t.Errorf("predicted secondary = %v, %v, want clear write", got, found)
+	if got, found := PredictedBlockAt(view.changes, pos, 1); found {
+		t.Errorf("unexpected air-layer write for ordinary flowing water: %v", got)
 	}
 
 	w := world.Config{Synchronous: true}.New()
