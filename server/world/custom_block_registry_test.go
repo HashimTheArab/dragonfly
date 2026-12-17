@@ -381,3 +381,54 @@ func TestAddCustomBlocks_AdvertisedLightEmission(t *testing.T) {
 		})
 	}
 }
+
+func TestAddCustomBlocks_LightStringCollisionsRetainBounds(t *testing.T) {
+	for _, test := range []struct {
+		name, condition string
+	}{
+		{"value and literal", "q.block_state('test:mode') == 'e14'"},
+		{"values from two properties", "q.block_state('test:mode') == q.block_state('test:target')"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			registry, err := NewNetworkBlockRegistry([]protocol.BlockEntry{{
+				Name: "test:collision_lamp",
+				Properties: map[string]any{
+					"properties": []any{
+						map[string]any{"name": "test:mode", "enum": []string{"e14", "1ap", "zzz"}},
+						map[string]any{"name": "test:target", "enum": []string{"e14"}},
+					},
+					"permutations": []any{map[string]any{
+						"condition": test.condition,
+						"components": map[string]any{
+							"minecraft:light_emission":  map[string]any{"emission": uint8(15)},
+							"minecraft:light_dampening": map[string]any{"lightLevel": uint8(0)},
+						},
+					}},
+				},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, state := range []struct {
+				value                             string
+				exactEmission, possible, min, max uint8
+			}{
+				{value: "e14", exactEmission: 15, possible: 15},
+				{value: "1ap", possible: 15, max: 15},
+				{value: "zzz", min: 15, max: 15},
+			} {
+				rid, ok := registry.StateToRuntimeID("test:collision_lamp", map[string]any{"test:mode": state.value, "test:target": "e14"})
+				if !ok {
+					t.Fatalf("state %q is missing", state.value)
+				}
+				exact := registry.BlockByRuntimeIDOrAir(rid).(lightEmitter).LightEmissionLevel()
+				possible := registry.LightBlock(rid)
+				minimum, maximum := registry.(*BasicBlockRegistry).MinimumFilteringBlock(rid), registry.FilteringBlock(rid)
+				if exact != state.exactEmission || possible != state.possible || minimum != state.min || maximum != state.max {
+					t.Errorf("state %q: emission %d/%d, filtering %d..%d; want %d/%d, %d..%d",
+						state.value, exact, possible, minimum, maximum, state.exactEmission, state.possible, state.min, state.max)
+				}
+			}
+		})
+	}
+}

@@ -19,6 +19,7 @@ type customBlockLight struct {
 type customLightRule struct {
 	program       *molang.Program
 	names         map[float64]string
+	literals      map[float64]string
 	lowest, level uint8
 }
 
@@ -44,7 +45,7 @@ func readCustomBlockLight(definition map[string]any, component, tag string, fall
 		rule := customLightRule{lowest: value, level: value}
 		if cost := (len(condition) + 256) * states; len(condition) <= 1024 && cost <= *budget {
 			*budget -= cost
-			rule.program, rule.names = compileCustomLightCondition(condition)
+			rule.program, rule.names, rule.literals = compileCustomLightCondition(condition)
 		}
 		if end := len(light.rules) - 1; rule.program == nil && end >= 0 && light.rules[end].program == nil {
 			light.rules[end].lowest = min(light.rules[end].lowest, rule.lowest)
@@ -56,23 +57,31 @@ func readCustomBlockLight(definition map[string]any, component, tag string, fall
 	return light
 }
 
-func compileCustomLightCondition(source string) (*molang.Program, map[float64]string) {
+func compileCustomLightCondition(source string) (*molang.Program, map[float64]string, map[float64]string) {
 	tree, err := molang.Parse(source)
 	if err != nil || molang.CheckOps(tree, ast.NewOpSet(
 		ast.OpLoop, ast.OpForEach, ast.OpPointer, ast.OpAssignment,
 		ast.OpArrayVariable, ast.OpContextVariable, ast.OpEntityVariable, ast.OpTempVariable, ast.OpThis,
 		ast.OpRandom, ast.OpRandomInteger, ast.OpDieRoll, ast.OpDieRollInteger,
 	)) != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	names := make(map[float64]string)
+	literals := make(map[float64]string)
 	valid := true
 	ast.Walk(tree, func(node ast.Node) bool {
+		if !valid {
+			return false
+		}
+		if literal, ok := node.(*ast.StringLit); ok {
+			valid = rememberLightString(literals, eval.InternString(literal.Value), literal.Value)
+			return false
+		}
 		if id, ok := node.(*ast.Ident); ok && id.Namespace == ast.Query {
 			valid = false
 		}
 		call, ok := node.(*ast.CallExpr)
-		if !valid || !ok || call.Callee.Namespace != ast.Query {
+		if !ok || call.Callee.Namespace != ast.Query {
 			return valid
 		}
 		if !strings.EqualFold(call.Callee.Member, "block_state") || len(call.Args) != 1 {
@@ -85,21 +94,25 @@ func compileCustomLightCondition(source string) (*molang.Program, map[float64]st
 			return false
 		}
 		id := eval.InternString(name.Value)
-		if previous, found := names[id]; found && previous != name.Value {
-			valid = false
-			return false
-		}
-		names[id] = name.Value
+		valid = rememberLightString(names, id, name.Value)
 		return false
 	})
 	if !valid {
-		return nil, nil
+		return nil, nil, nil
 	}
 	program, err := molang.CompileAST(tree)
 	if err != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return program, names
+	return program, names, literals
+}
+
+func rememberLightString(values map[float64]string, id float64, value string) bool {
+	if previous, found := values[id]; found && previous != value {
+		return false
+	}
+	values[id] = value
+	return true
 }
 
 func (light customBlockLight) bounds(properties map[string]any) (minLevel, maxLevel uint8) {
@@ -112,6 +125,7 @@ func (light customBlockLight) bounds(properties map[string]any) (minLevel, maxLe
 			continue
 		}
 		known := true
+		var seenStrings map[float64]string
 		context := molang.Context{QueryFuncs: map[string]molang.QueryFunc{
 			"block_state": func(args []float64, _ *molang.Context) float64 {
 				switch value := properties[rule.names[args[0]]].(type) {
@@ -125,7 +139,15 @@ func (light customBlockLight) bounds(properties map[string]any) (minLevel, maxLe
 				case int32:
 					return float64(value)
 				case string:
-					return eval.InternString(value)
+					id := eval.InternString(value)
+					if seenStrings == nil {
+						seenStrings = make(map[float64]string)
+					}
+					literal, found := rule.literals[id]
+					if (found && literal != value) || !rememberLightString(seenStrings, id, value) {
+						known = false
+					}
+					return id
 				default:
 					known = false
 					return 0
