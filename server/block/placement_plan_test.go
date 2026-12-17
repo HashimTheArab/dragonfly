@@ -577,6 +577,16 @@ func TestBlock_PlanScaffoldStartsASidewaysRow(t *testing.T) {
 		if !ok || cell != wet {
 			t.Fatalf("wet dirt scaffold = %v, %v; want %v", cell, ok, wet)
 		}
+		assertPlacementChanges(t, plan.Changes,
+			PredictedBlockChange{Pos: wet, Block: Air{}, Layer: 1},
+			PredictedBlockChange{Pos: wet, Block: Dirt{}},
+		)
+
+		delete(src.liquids, wet)
+		cell, plan, ok = PlanScaffold(exactPlacementTestSource{src}, world.DefaultBlockRegistry, user, target, log, Log{Wood: OakWood()}, Dirt{}, func(cell cube.Pos) bool { return cell == wet }, opts)
+		if !ok || cell != wet {
+			t.Fatalf("scaffold over known layer-one air = %v, %v; want %v", cell, ok, wet)
+		}
 		assertPlacementChanges(t, plan.Changes, PredictedBlockChange{Pos: wet, Block: Dirt{}})
 	})
 	t.Run("legacy target contains flowing water", func(t *testing.T) {
