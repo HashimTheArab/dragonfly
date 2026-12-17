@@ -2,6 +2,7 @@ package world
 
 import (
 	"bytes"
+	"context"
 	"testing"
 
 	"github.com/cinnabar-mc/protocolgen/generated/data"
@@ -94,6 +95,32 @@ func TestGlowLichenModelMatchesSharedPalette(t *testing.T) {
 		if got != cube.Box(float64(want[0]), float64(want[1]), float64(want[2]), float64(want[3]), float64(want[4]), float64(want[5])) {
 			t.Errorf("lichen state %d outline = %v, want %v", bits, got, want)
 		}
+	}
+}
+
+func TestSetBlockPreservesNonLiquidOverlayOnDisplacer(t *testing.T) {
+	w := Config{Synchronous: true}.New()
+	defer w.Close()
+	pos := cube.Pos{0, 64, 0}
+	if err := w.Do(func(tx *Tx) {
+		registry := tx.World().conf.Blocks
+		floor, ok := registry.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(1)})
+		ceiling, other := registry.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(2)})
+		overlay, found := registry.BlockByName("minecraft:stone", nil)
+		if !ok || !other || !found {
+			t.Error("fixture blocks are missing")
+			return
+		}
+		tx.SetBlock(pos, floor, nil)
+		column := tx.chunk(ChunkPos{})
+		rid := registry.BlockRuntimeID(overlay)
+		column.SetBlock(0, 64, 0, 1, rid)
+		tx.SetBlock(pos, ceiling, nil)
+		if got := column.Block(0, 64, 0, 1); got != rid {
+			t.Errorf("secondary runtime ID = %d, want preserved overlay %d", got, rid)
+		}
+	}).Wait(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }
 
