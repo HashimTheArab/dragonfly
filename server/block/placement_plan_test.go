@@ -566,6 +566,19 @@ func TestBlock_PlanScaffoldStartsASidewaysRow(t *testing.T) {
 	if !ok || cell.X() != 0 || cell.Y() != 65 || plan.Changes[0].Pos != cell {
 		t.Fatalf("scaffold = %v, %+v, %v; want one along the log's axis", cell, plan, ok)
 	}
+	t.Run("legacy dirt scaffold clears hidden secondary water", func(t *testing.T) {
+		wet := target.Side(cube.FaceSouth)
+		src.blocks[wet] = Water{Depth: 7}
+		src.liquids[wet] = Water{Depth: 8, Still: true}
+		defer delete(src.blocks, wet)
+		defer delete(src.liquids, wet)
+
+		cell, plan, ok := PlanScaffold(src, world.DefaultBlockRegistry, user, target, log, Log{Wood: OakWood()}, Dirt{}, func(cell cube.Pos) bool { return cell == wet }, opts)
+		if !ok || cell != wet {
+			t.Fatalf("wet dirt scaffold = %v, %v; want %v", cell, ok, wet)
+		}
+		assertPlacementChanges(t, plan.Changes, PredictedBlockChange{Pos: wet, Block: Dirt{}})
+	})
 	t.Run("legacy target contains flowing water", func(t *testing.T) {
 		src.blocks[target] = Water{Depth: 7}
 		defer delete(src.blocks, target)

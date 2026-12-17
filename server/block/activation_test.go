@@ -52,6 +52,25 @@ func TestMayActivate_HeldItemAndStance(t *testing.T) {
 	}
 }
 
+func TestActivatesWithoutUsingHeldItem(t *testing.T) {
+	bucket := item.NewStack(item.Bucket{Content: item.LiquidBucketContent(Water{Depth: 8})}, 1)
+	for _, test := range []struct {
+		name           string
+		block          world.Block
+		sneaking, want bool
+	}{
+		{name: "wooden door", block: WoodDoor{Wood: OakWood()}, want: true},
+		{name: "sneaking past activation", block: WoodDoor{Wood: OakWood()}, sneaking: true},
+		{name: "empty lectern may decline activation", block: Lectern{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := ActivatesWithoutUsingHeldItem(test.block, bucket, test.sneaking); got != test.want {
+				t.Fatalf("ActivatesWithoutUsingHeldItem = %t, want %t", got, test.want)
+			}
+		})
+	}
+}
+
 type activationTestUser struct {
 	item.User
 	held item.Stack
