@@ -325,6 +325,7 @@ func TestBlock_PlanUsePlacementEmptiesABucket(t *testing.T) {
 	}{
 		{name: "stone", support: Stone{}, pose: user},
 		{name: "thin snow", support: snowState(t, 0), pose: user},
+		{name: "clicked block accepts only still water", support: placementTestStillWaterReplaceable{}, pose: user},
 		{name: "thin snow from below", support: snowState(t, 0), pose: PlacementPose{Position: mgl64.Vec3{0.5, 61, 2.5}, EyeHeight: 1.62}, freeAim: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -354,6 +355,13 @@ func TestBlock_PlanUsePlacementEmptiesABucket(t *testing.T) {
 	if _, ok := PlanUsePlacement(nether, world.DefaultBlockRegistry, user, target, water, bucket, PlacementPlanOptions{Reach: 5}); ok {
 		t.Fatal("planned water in the Nether, where it evaporates")
 	}
+}
+
+type placementTestStillWaterReplaceable struct{ Stone }
+
+func (placementTestStillWaterReplaceable) ReplaceableBy(material world.Block) bool {
+	water, ok := material.(Water)
+	return ok && water.Still
 }
 
 func TestBlock_PlanScaffoldStartsASidewaysRow(t *testing.T) {

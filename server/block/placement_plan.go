@@ -69,8 +69,8 @@ func PlanPlacement(src PlacementSource, registry world.BlockRegistry, pose Place
 
 // PlanUsePlacement finds a support click that places required at target by
 // using used on the support beside it, such as a water bucket emptied against
-// a neighbouring block. It applies PlanPlacement's rules, and never plans water
-// in a dimension where it evaporates.
+// a neighbouring block. For liquids, the predicted bucket use determines whether
+// the click fills the adjacent cell. It never plans water where it evaporates.
 func PlanUsePlacement(src PlacementSource, registry world.BlockRegistry, pose PlacementPose, target cube.Pos, required world.Block, used item.UsableOnBlock, opts PlacementPlanOptions) (PlacementPlan, bool) {
 	if used == nil || src == nil {
 		return PlacementPlan{}, false
@@ -80,8 +80,8 @@ func PlanUsePlacement(src PlacementSource, registry world.BlockRegistry, pose Pl
 		return PlacementPlan{}, false
 	}
 	canClick := CanClickToPlace
-	if liquid, ok := required.(world.Liquid); ok {
-		canClick = func(support world.Block) bool { return canClickToPlace(support, liquid) }
+	if _, liquid := required.(world.Liquid); liquid {
+		canClick = canClickToUse
 	}
 	return planSupportClick(src, registry, pose, target, required, used, opts, canClick)
 }
