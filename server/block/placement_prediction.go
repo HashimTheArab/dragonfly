@@ -81,6 +81,7 @@ type placementLimits struct {
 	reach                   float64
 	actors                  []world.PlacementActor
 	assumeLegacySingleLayer bool
+	recordLegacyLayerClear  bool
 }
 
 // predictPlacementWithLimits predicts placement and refuses the whole placement
@@ -243,7 +244,7 @@ func (v *placementView) SetBlock(pos cube.Pos, b world.Block, opts *world.SetOpt
 		return
 	}
 	liquid, changed := world.SecondaryLiquidChange(b, oldPrimary, oldSecondary)
-	if assumedEmpty {
+	if assumedEmpty && v.limits.recordLegacyLayerClear {
 		_, air := b.(Air)
 		_, displaces := world.LiquidDisplacerOf(b)
 		changed = changed || !air && !displaces

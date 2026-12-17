@@ -19,10 +19,7 @@ type PlacementPlan struct {
 	Face     cube.Face
 	Offset   mgl64.Vec3
 	Rotation cube.Rotation
-	// Changes is ordered for applying the placement to a world view. A
-	// layer-one clear over opaque legacy terrain may already be satisfied by
-	// air. Confirm the resulting state, since a server can omit that update.
-	Changes []PredictedBlockChange
+	Changes  []PredictedBlockChange
 }
 
 // PlacementPlanOptions supplies reach, actor state and caller policy for a plan.
@@ -68,7 +65,7 @@ func PlanPlacement(src PlacementSource, registry world.BlockRegistry, pose Place
 	if material == nil {
 		return PlacementPlan{}, false
 	}
-	return planSupportClick(src, registry, pose, target, required, material, opts, CanClickToPlace)
+	return planSupportClick(src, registry, pose, target, required, material, opts, CanClickToPlace, false)
 }
 
 // PlanUsePlacement finds a support click that places required at target by
@@ -87,7 +84,7 @@ func PlanUsePlacement(src PlacementSource, registry world.BlockRegistry, pose Pl
 	if _, liquid := required.(world.Liquid); liquid {
 		canClick = canClickToUse
 	}
-	return planSupportClick(src, registry, pose, target, required, used, opts, canClick)
+	return planSupportClick(src, registry, pose, target, required, used, opts, canClick, false)
 }
 
 // PlanScaffold finds a temporary block for a target no click can place yet,
@@ -96,7 +93,9 @@ func PlanUsePlacement(src PlacementSource, registry world.BlockRegistry, pose Pl
 // can be placed now and from which a click then places required. It returns
 // that cell and the plan placing scaffold there; the caller removes the
 // scaffold once required is built, so a scaffold required needs to stay up,
-// such as the block under sand or a torch, is never planned.
+// such as the block under sand or a torch, is never planned. A scaffold that
+// clears an opaque secondary layer includes the clear in Changes, even if
+// the server already has air there and omits the update.
 func PlanScaffold(src PlacementSource, registry world.BlockRegistry, pose PlacementPose, target cube.Pos, required, material, scaffold world.Block, allowed func(cube.Pos) bool, opts PlacementPlanOptions) (cube.Pos, PlacementPlan, bool) {
 	if src == nil || material == nil || scaffold == nil {
 		return cube.Pos{}, PlacementPlan{}, false
@@ -121,7 +120,7 @@ func PlanScaffold(src PlacementSource, registry world.BlockRegistry, pose Placem
 		// The caller's limits on faces and writes are for required, not the scaffold.
 		scaffoldOpts := opts
 		scaffoldOpts.Expected, scaffoldOpts.RequireYawInvariant, scaffoldOpts.Faces, scaffoldOpts.Accept = nil, false, nil, nil
-		plan, ok := PlanPlacement(src, registry, pose, cell, scaffold, scaffold, scaffoldOpts)
+		plan, ok := planSupportClick(src, registry, pose, cell, scaffold, scaffold, scaffoldOpts, CanClickToPlace, true)
 		if !ok {
 			continue
 		}
@@ -179,7 +178,7 @@ func standsWithout(src PlacementSource, registry world.BlockRegistry, changes []
 
 // planSupportClick plans a click on a support beside target, trying aimed
 // clicks before free-aim ones when opts allows them.
-func planSupportClick(src PlacementSource, registry world.BlockRegistry, pose PlacementPose, target cube.Pos, required world.Block, use any, opts PlacementPlanOptions, canClick func(world.Block) bool) (PlacementPlan, bool) {
+func planSupportClick(src PlacementSource, registry world.BlockRegistry, pose PlacementPose, target cube.Pos, required world.Block, use any, opts PlacementPlanOptions, canClick func(world.Block) bool, recordLegacyLayerClear bool) (PlacementPlan, bool) {
 	faces := opts.Faces
 	if faces == nil {
 		faces = make([]cube.Face, 0, len(cube.Faces()))
@@ -190,10 +189,10 @@ func planSupportClick(src PlacementSource, registry world.BlockRegistry, pose Pl
 	eye := pose.Position.Add(mgl64.Vec3{0, pose.EyeHeight, 0})
 	clicked := func(face cube.Face) cube.Pos { return target.Side(face.Opposite()) }
 	var memo clickMemo
-	if plan, ok := planClick(src, registry, pose, target, required, use, faces, opts, 0, clicked, supportAim(src, eye, opts.Reach, false, canClick), false, &memo); ok || !opts.FreeAim || !memo.freeAimMayDiffer(src, faces, clicked, eye, opts.Reach, canClick) {
+	if plan, ok := planClick(src, registry, pose, target, required, use, faces, opts, 0, clicked, supportAim(src, eye, opts.Reach, false, canClick), false, recordLegacyLayerClear, &memo); ok || !opts.FreeAim || !memo.freeAimMayDiffer(src, faces, clicked, eye, opts.Reach, canClick) {
 		return plan, ok
 	}
-	return planClick(src, registry, pose, target, required, use, faces, opts, 0, clicked, supportAim(src, eye, opts.Reach, true, canClick), true, &memo)
+	return planClick(src, registry, pose, target, required, use, faces, opts, 0, clicked, supportAim(src, eye, opts.Reach, true, canClick), true, recordLegacyLayerClear, &memo)
 }
 
 // PlanItemUse finds a click on target itself that turns it into required when
@@ -233,10 +232,10 @@ func planTargetClick(src PlacementSource, registry world.BlockRegistry, pose Pla
 	eye := pose.Position.Add(mgl64.Vec3{0, pose.EyeHeight, 0})
 	clicked := func(cube.Face) cube.Pos { return target }
 	var memo clickMemo
-	if plan, ok := planClick(src, registry, pose, target, required, use, faces, opts, layer, clicked, supportAim(src, eye, opts.Reach, false, canClick), false, &memo); ok || !opts.FreeAim || !memo.freeAimMayDiffer(src, faces, clicked, eye, opts.Reach, canClick) {
+	if plan, ok := planClick(src, registry, pose, target, required, use, faces, opts, layer, clicked, supportAim(src, eye, opts.Reach, false, canClick), false, false, &memo); ok || !opts.FreeAim || !memo.freeAimMayDiffer(src, faces, clicked, eye, opts.Reach, canClick) {
 		return plan, ok
 	}
-	return planClick(src, registry, pose, target, required, use, faces, opts, layer, clicked, supportAim(src, eye, opts.Reach, true, canClick), true, &memo)
+	return planClick(src, registry, pose, target, required, use, faces, opts, layer, clicked, supportAim(src, eye, opts.Reach, true, canClick), true, false, &memo)
 }
 
 // clickAim admits a face of clicked and returns how to aim at sample points
@@ -330,7 +329,7 @@ func (m *clickMemo) freeAimMayDiffer(src PlacementSource, faces []cube.Face, cli
 // planClick searches faces for a reachable, visible click on the block
 // clicked returns for each face, aimed through aim, predicting what using use
 // there writes. An aimed pass records into memo what a freeYaw pass reads.
-func planClick(src PlacementSource, registry world.BlockRegistry, pose PlacementPose, target cube.Pos, required world.Block, use any, faces []cube.Face, opts PlacementPlanOptions, layer uint8, clickedFor func(cube.Face) cube.Pos, aim clickAim, freeYaw bool, memo *clickMemo) (PlacementPlan, bool) {
+func planClick(src PlacementSource, registry world.BlockRegistry, pose PlacementPose, target cube.Pos, required world.Block, use any, faces []cube.Face, opts PlacementPlanOptions, layer uint8, clickedFor func(cube.Face) cube.Pos, aim clickAim, freeYaw, recordLegacyLayerClear bool, memo *clickMemo) (PlacementPlan, bool) {
 	if src == nil || registry == nil || required == nil || opts.Reach <= 0 || math.IsInf(opts.Reach, 0) || math.IsNaN(opts.Reach) {
 		return PlacementPlan{}, false
 	}
@@ -350,7 +349,11 @@ func planClick(src PlacementSource, registry world.BlockRegistry, pose Placement
 		return PlacementPlan{}, false
 	}
 	eye := pose.Position.Add(mgl64.Vec3{0, pose.EyeHeight, 0})
-	limits := placementLimits{reach: opts.Reach, actors: opts.Actors, assumeLegacySingleLayer: opts.Accept == nil}
+	limits := placementLimits{
+		reach: opts.Reach, actors: opts.Actors,
+		assumeLegacySingleLayer: opts.Accept == nil,
+		recordLegacyLayerClear:  recordLegacyLayerClear,
+	}
 	match := placementMatch{src: src, registry: registry, target: target, required: required, expected: opts.Expected, targetLayer: layer}
 	for _, face := range faces {
 		if face < cube.FaceDown || face > cube.FaceEast {
