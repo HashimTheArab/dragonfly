@@ -34,8 +34,9 @@ func (s bucketTerrain) Liquid(pos cube.Pos) (world.Liquid, bool) {
 func (s bucketTerrain) BlockAvailable(pos cube.Pos) bool { return pos != s.missing }
 
 func TestBucket_PickupTarget(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
 	pos := cube.Pos{0, 64, 3}
-	for _, name := range []string{"source", "flowing", "falling", "wall", "waterlogged solid", "unloaded source", "unloaded ray", "out of reach", "filled bucket", "intervening source", "submerged", "basin rim"} {
+	for _, name := range []string{"source", "flowing", "falling", "wall", "thin snow", "waterlogged solid", "unloaded source", "unloaded ray", "out of reach", "filled bucket", "intervening source", "submerged", "basin rim"} {
 		t.Run(name, func(t *testing.T) {
 			src := bucketTerrain{blocks: make(map[cube.Pos]world.Block), liquids: map[cube.Pos]world.Liquid{pos: block.Water{Depth: 8}}, missing: cube.Pos{99, 99, 99}}
 			reach := 4.5
@@ -44,6 +45,13 @@ func TestBucket_PickupTarget(t *testing.T) {
 			switch name {
 			case "basin rim":
 				src.blocks[cube.Pos{0, 64, 2}] = block.Stone{}
+			case "thin snow":
+				snow, ok := world.BlockByName(block.SnowLayer{}.EncodeBlock())
+				if !ok {
+					t.Fatal("missing thin snow block")
+				}
+				src.blocks[cube.Pos{0, 64, 2}] = snow
+				eye = mgl64.Vec3{0.5, 64.02, 1.99}
 			case "submerged":
 				eye = pos.Vec3Centre()
 			case "flowing":

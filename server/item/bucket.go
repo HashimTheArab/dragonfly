@@ -226,7 +226,7 @@ func (b Bucket) pickupTargetRay(pos cube.Pos, src BucketPickupSource, bounds cub
 			clear = false
 			return false
 		}
-		if solid, blocked := trace.BlockIntercept(cell, src, src.Block(cell), eye, end); blocked && solid.Position().Sub(eye).LenSqr() <= hit.Position().Sub(eye).LenSqr() {
+		if solid, blocked := trace.BlockSelectionIntercept(cell, src, src.Block(cell), eye, end); blocked && solid.Position().Sub(eye).LenSqr() <= hit.Position().Sub(eye).LenSqr() {
 			clear = false
 			return false
 		}

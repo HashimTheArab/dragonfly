@@ -315,14 +315,16 @@ func TestBlock_PlanPlacementTriesExactSampleOnOutline(t *testing.T) {
 	support := cube.Pos{0, 64, 0}
 	target := support.Side(cube.FaceEast)
 	pose := PlacementPose{Position: mgl64.Vec3{1.15, 59.55 - 1.62, 0.5}, EyeHeight: 1.62}
-	src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{
-		support: placementTestOutlineBlock{box: cube.Box(0, 0.375, 0, 1, 0.875, 1)},
-	})
 	slab := Slab{Block: Planks{Wood: OakWood()}}
 	opts := PlacementPlanOptions{Reach: 5, Faces: []cube.Face{cube.FaceEast}}
-	plan, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, slab, slab, opts)
-	if !ok || plan.Offset.Y() != 0.5 {
-		t.Fatalf("bottom slab plan = %+v, %v; want exact click at half height", plan, ok)
+	for _, minY := range []float64{0.375, 0.4375} {
+		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{
+			support: placementTestOutlineBlock{box: cube.Box(0, minY, 0, 1, minY+0.5, 1)},
+		})
+		plan, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, slab, slab, opts)
+		if !ok || plan.Offset.Y() != 0.5 {
+			t.Errorf("bottom slab plan for minY %v = %+v, %v; want exact click at half height", minY, plan, ok)
+		}
 	}
 }
 

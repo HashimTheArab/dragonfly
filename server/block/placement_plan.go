@@ -343,9 +343,12 @@ func planClick(src PlacementSource, registry world.BlockRegistry, pose Placement
 		}
 		offsets, samples := placementClickOffsets(face)
 		min, max := bounds.Min(), bounds.Max()
+		normal := (cube.Pos{}).Side(face)
 		for i, sample := range offsets[:samples] {
-			for axis := range sample {
-				sample[axis] = min[axis] + sample[axis]*(max[axis]-min[axis])
+			for axis, value := range sample {
+				if normal[axis] != 0 || value < min[axis] || value > max[axis] {
+					sample[axis] = min[axis] + value*(max[axis]-min[axis])
+				}
 			}
 			tried := &memo[face][i]
 			if freeYaw && *tried == clickFacingFree {
