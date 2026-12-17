@@ -19,7 +19,10 @@ type PlacementPlan struct {
 	Face     cube.Face
 	Offset   mgl64.Vec3
 	Rotation cube.Rotation
-	Changes  []PredictedBlockChange
+	// Changes is ordered for applying the placement to a world view. A
+	// layer-one clear over opaque legacy terrain may already be satisfied by
+	// air. Confirm the resulting state, since a server can omit that update.
+	Changes []PredictedBlockChange
 }
 
 // PlacementPlanOptions supplies reach, actor state and caller policy for a plan.

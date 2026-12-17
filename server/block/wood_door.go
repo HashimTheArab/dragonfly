@@ -90,11 +90,18 @@ func PredictActivationWithoutUsingHeldItem(b world.Block, held item.Stack, sneak
 	switch b := b.(type) {
 	case WoodDoor:
 		return b.toggled(), true
+	case *WoodDoor:
+		if b != nil {
+			return b.toggled(), true
+		}
 	case WoodTrapdoor:
 		return b.toggled(), true
-	default:
-		return nil, false
+	case *WoodTrapdoor:
+		if b != nil {
+			return b.toggled(), true
+		}
 	}
+	return nil, false
 }
 
 func (d WoodDoor) toggled() WoodDoor {

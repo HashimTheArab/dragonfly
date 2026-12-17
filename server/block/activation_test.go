@@ -61,6 +61,8 @@ func TestPredictActivationWithoutUsingHeldItem(t *testing.T) {
 	}{
 		{name: "wooden door", block: WoodDoor{Wood: OakWood()}, want: true},
 		{name: "wooden trapdoor", block: WoodTrapdoor{Wood: OakWood()}, want: true},
+		{name: "wooden door pointer", block: &WoodDoor{Wood: OakWood()}, want: true},
+		{name: "wooden trapdoor pointer", block: &WoodTrapdoor{Wood: OakWood()}, want: true},
 		{name: "sneaking past activation", block: WoodDoor{Wood: OakWood()}, sneaking: true},
 		{name: "empty lectern may decline activation", block: Lectern{}},
 	} {
