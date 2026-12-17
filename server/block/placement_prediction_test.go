@@ -549,6 +549,20 @@ func TestBlock_PredictionWithLegacyLayerSource(t *testing.T) {
 	}
 }
 
+type cachedDryPlacementSource struct{ PlacementSource }
+
+func (cachedDryPlacementSource) Liquid(cube.Pos) (world.Liquid, bool) {
+	return Water{Still: true, Depth: 8}, false
+}
+
+func TestBlock_PredictionIgnoresUnconfirmedLiquid(t *testing.T) {
+	src := cachedDryPlacementSource{newPlacementTestSource(world.Overworld, nil)}
+	view := newPlacementViewForTest(src)
+	if liquid, wet := view.Liquid(cube.Pos{0, 64, 0}); wet || !view.known {
+		t.Fatalf("liquid = %v, %v, known %v, want known dry terrain", liquid, wet, view.known)
+	}
+}
+
 func TestBlock_PlacementViewSetLiquidUsesVanillaLayer(t *testing.T) {
 	pos := cube.Pos{4, 64, 7}
 	sourceWater := Water{Still: true, Depth: 8}

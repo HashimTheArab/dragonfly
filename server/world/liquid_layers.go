@@ -35,8 +35,10 @@ func SecondaryBlockFromSource(src interface {
 	if _, liquid := primary.(Liquid); liquid {
 		return nil, false
 	}
-	secondary, _ := src.Liquid(pos)
-	return secondary, true
+	if secondary, present := src.Liquid(pos); present {
+		return secondary, true
+	}
+	return nil, true
 }
 
 // SecondaryLiquidChange reports the layer-one write required when placing
