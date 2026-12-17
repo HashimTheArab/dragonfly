@@ -136,10 +136,7 @@ func (tx *Tx) BlockLoaded(pos cube.Pos) (Block, bool) {
 // SecondaryBlockLoaded reads layer one without loading or generating chunks.
 func (tx *Tx) SecondaryBlockLoaded(pos cube.Pos) (Block, bool) {
 	if tx.view != nil {
-		if view, ok := tx.view.(SecondaryBlockSource); ok {
-			return view.SecondaryBlockLoaded(pos)
-		}
-		tx.rejectDetached()
+		return SecondaryBlockFromSource(tx.view, pos)
 	}
 	w := tx.World()
 	if pos.OutOfBounds(w.Range()) {

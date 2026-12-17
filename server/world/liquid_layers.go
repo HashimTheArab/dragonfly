@@ -1,5 +1,7 @@
 package world
 
+import "github.com/df-mc/dragonfly/server/block/cube"
+
 // LiquidFromLayers resolves the first liquid in the primary and secondary
 // Bedrock block layers. read must distinguish unavailable blocks from air.
 // An unavailable layer stops the query; a primary liquid never reads secondary.
@@ -14,6 +16,27 @@ func LiquidFromLayers(read func(layer uint8) (Block, bool)) (Liquid, bool) {
 		}
 	}
 	return nil, false
+}
+
+// SecondaryBlockFromSource reads layer one. Sources without an exact layer
+// reader can only resolve the secondary liquid when the primary is not liquid.
+// A nil block with true means no secondary liquid was found on that fallback.
+func SecondaryBlockFromSource(src interface {
+	LiquidSource
+	BlockLoaded(cube.Pos) (Block, bool)
+}, pos cube.Pos) (Block, bool) {
+	if exact, ok := src.(SecondaryBlockSource); ok {
+		return exact.SecondaryBlockLoaded(pos)
+	}
+	primary, loaded := src.BlockLoaded(pos)
+	if !loaded {
+		return nil, false
+	}
+	if _, liquid := primary.(Liquid); liquid {
+		return nil, false
+	}
+	secondary, _ := src.Liquid(pos)
+	return secondary, true
 }
 
 // SecondaryLiquidChange reports the layer-one write required when placing

@@ -453,19 +453,18 @@ func TestBlock_ReplacingPrimaryLiquidWithLichenClearsObsoleteLayer(t *testing.T)
 	}
 	pos := cube.Pos{0, 64, 0}
 	flowing := Water{Depth: 7}
-	src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{pos: flowing})
-	src.liquids[pos] = flowing
-	view := newPlacementViewForTest(src)
-	view.SetBlock(pos, lichen, nil)
-	if got, found := PredictedBlockAt(view.changes, pos, 1); found {
-		t.Errorf("unexpected air-layer write for ordinary flowing water: %v", got)
-	}
-
 	w := world.Config{Synchronous: true}.New()
 	defer w.Close()
 	if err := w.Do(func(tx *world.Tx) {
-		tx.BuildStructure(pos, liquidCell{primary: flowing, secondary: flowing})
+		tx.SetBlock(pos, flowing, nil)
 		view := newPlacementViewForTest(tx)
+		view.SetBlock(pos, lichen, nil)
+		if got, found := PredictedBlockAt(view.changes, pos, 1); found || !view.known {
+			t.Errorf("ordinary flowing water prediction = %v, %v, known %v, want no secondary write", got, found, view.known)
+		}
+
+		tx.BuildStructure(pos, liquidCell{primary: flowing, secondary: flowing})
+		view = newPlacementViewForTest(tx)
 		view.SetBlock(pos, lichen, nil)
 		secondary, written := PredictedBlockAt(view.changes, pos, 1)
 		if _, air := secondary.(Air); !written || !air {
@@ -512,6 +511,41 @@ func TestBlock_MergingSlabClearsSecondaryLiquidAfterPrimaryOnlyWrite(t *testing.
 		}
 	}).Wait(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type legacyBlockTransactionView struct{ world.BlockTransactionView }
+
+func TestBlock_PredictionWithLegacyLayerSource(t *testing.T) {
+	clicked := cube.Pos{0, 64, 0}
+	target := clicked.Side(cube.FaceUp)
+	world.DefaultBlockRegistry.Finalize()
+	src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{clicked: Stone{}})
+	pose := PlacementPose{Position: target.Vec3Centre().Add(mgl64.Vec3{0, 2, 0}), EyeHeight: 1.62}
+
+	stage := newPlacementViewForTest(src)
+	complete := world.RunBlockTransaction(legacyBlockTransactionView{stage}, func(tx *world.Tx) {
+		changes, known := PredictPlacement(tx, &pose, clicked, cube.FaceUp, mgl64.Vec3{.5, 1, .5}, Cobblestone{})
+		if !known || len(changes) != 1 || changes[0].Pos != target {
+			t.Errorf("dry legacy prediction = %v, known %v, want one placement", changes, known)
+		}
+	})
+	if !complete {
+		t.Error("dry legacy transaction did not complete")
+	}
+
+	src.blocks[target] = Water{Depth: 7}
+	src.liquids[target] = Water{Still: true, Depth: 8}
+	opts := PlacementPlanOptions{
+		Reach: 5,
+		Faces: []cube.Face{cube.FaceUp},
+		Accept: func(changes []PredictedBlockChange) bool {
+			_, writesLayerOne := PredictedBlockAt(changes, target, 1)
+			return !writesLayerOne
+		},
+	}
+	if _, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, Cobblestone{}, Cobblestone{}, opts); ok {
+		t.Error("planned placement without knowing whether its secondary layer was reserved")
 	}
 }
 

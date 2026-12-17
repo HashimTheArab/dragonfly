@@ -176,24 +176,11 @@ func (v *placementView) SecondaryBlockLoaded(pos cube.Pos) (world.Block, bool) {
 	if b, ok := PredictedBlockAt(v.changes, pos, 1); ok {
 		return b, true
 	}
-	if src, ok := v.src.(world.SecondaryBlockSource); ok {
-		b, loaded := src.SecondaryBlockLoaded(pos)
-		if !loaded {
-			v.known = false
-		}
-		return b, loaded
-	}
-	primary, loaded := v.src.BlockLoaded(pos)
+	b, loaded := world.SecondaryBlockFromSource(v.src, pos)
 	if !loaded {
 		v.known = false
-		return Air{}, false
 	}
-	if _, primaryLiquid := primary.(world.Liquid); !primaryLiquid {
-		if liquid, ok := v.src.Liquid(pos); ok {
-			return liquid, true
-		}
-	}
-	return Air{}, true
+	return b, loaded
 }
 
 func (v *placementView) SetBlock(pos cube.Pos, b world.Block, opts *world.SetOpts) {
@@ -208,6 +195,13 @@ func (v *placementView) SetBlock(pos cube.Pos, b world.Block, opts *world.SetOpt
 		return
 	}
 	oldPrimary := v.Block(pos)
+	if _, liquid := oldPrimary.(world.Liquid); liquid {
+		if displaced, _ := world.SecondaryLiquidChange(b, oldPrimary, nil); displaced != nil {
+			v.setSecondaryLiquid(pos, displaced)
+			v.setPrimaryBlock(pos, b)
+			return
+		}
+	}
 	oldSecondary, _ := v.SecondaryBlockLoaded(pos)
 	if _, air := oldSecondary.(Air); air {
 		oldSecondary = nil
@@ -229,13 +223,12 @@ func (v *placementView) SetLiquid(pos cube.Pos, liquid world.Liquid) {
 		return
 	}
 	primary := v.Block(pos)
-	secondary, _ := v.SecondaryBlockLoaded(pos)
-	_, hasSecondary := secondary.(world.Liquid)
 	if liquid == nil {
+		secondary, _ := v.SecondaryBlockLoaded(pos)
 		if _, primaryLiquid := primary.(world.Liquid); primaryLiquid {
 			v.setPrimaryBlock(pos, Air{})
 		}
-		if hasSecondary {
+		if _, wet := secondary.(world.Liquid); wet {
 			v.setSecondaryLiquid(pos, nil)
 		}
 		return
@@ -248,7 +241,8 @@ func (v *placementView) SetLiquid(pos cube.Pos, liquid world.Liquid) {
 	_, primaryIsAir := primary.(Air)
 	_, primaryIsLiquid := primary.(world.Liquid)
 	if primaryIsAir || primaryIsLiquid {
-		if hasSecondary {
+		secondary, _ := v.SecondaryBlockLoaded(pos)
+		if _, wet := secondary.(world.Liquid); wet {
 			v.setSecondaryLiquid(pos, nil)
 		}
 		v.setPrimaryBlock(pos, liquid)
