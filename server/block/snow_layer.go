@@ -38,8 +38,8 @@ func (height snowLayerModel) BBox(cube.Pos, world.BlockSource) []cube.BBox {
 	return []cube.BBox{cube.Box(0, 0, 0, 1, float64(height)/8, 1)}
 }
 
-func (height snowLayerModel) SelectionBBox(cube.Pos, world.BlockSource) []cube.BBox {
-	return []cube.BBox{cube.Box(0, 0, 0, 1, float64(height+1)/8, 1)}
+func (height snowLayerModel) SelectionBox() cube.BBox {
+	return cube.Box(0, 0, 0, 1, float64(height+1)/8, 1)
 }
 
 func (height snowLayerModel) FaceSolid(_ cube.Pos, face cube.Face, _ world.BlockSource) bool {

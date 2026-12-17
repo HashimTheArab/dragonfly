@@ -46,7 +46,7 @@ func BlockIntercept(pos cube.Pos, src world.BlockSource, b world.Block, start, e
 func BlockSelectionIntercept(pos cube.Pos, src world.BlockSource, b world.Block, start, end mgl64.Vec3) (BlockResult, bool) {
 	m := b.Model()
 	if outline, ok := m.(world.SelectionModel); ok {
-		return interceptBoxes(outline.SelectionBBox(pos, src), pos, start, end)
+		return interceptBoxes([]cube.BBox{outline.SelectionBox()}, pos, start, end)
 	}
 	return interceptBoxes(m.BBox(pos, src), pos, start, end)
 }
@@ -92,7 +92,7 @@ func blockIntersects(pos cube.Pos, src world.BlockSource, b world.Block, start, 
 	m := b.Model()
 	if selection {
 		if outline, ok := m.(world.SelectionModel); ok {
-			return intersectsBoxes(outline.SelectionBBox(pos, src), pos, start, end)
+			return BBoxIntersects(outline.SelectionBox().Translate(pos.Vec3()), start, end)
 		}
 	}
 	switch m.(type) {

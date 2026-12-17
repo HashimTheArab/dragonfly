@@ -339,44 +339,10 @@ func (b placementTestOutlineBlock) BBox(cube.Pos, world.BlockSource) []cube.BBox
 	return []cube.BBox{b.box}
 }
 
-func (b placementTestOutlineBlock) SelectionBBox(cube.Pos, world.BlockSource) []cube.BBox {
-	return []cube.BBox{b.box}
-}
+func (b placementTestOutlineBlock) SelectionBox() cube.BBox { return b.box }
 
 func (placementTestOutlineBlock) FaceSolid(cube.Pos, cube.Face, world.BlockSource) bool {
 	return true
-}
-
-func TestBlock_PlanPlacementDoesNotLoadTerrainForOutline(t *testing.T) {
-	world.DefaultBlockRegistry.Finalize()
-	support := cube.Pos{15, 64, 0}
-	target := support.Side(cube.FaceEast)
-	src := &placementTestLoadingSource{newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{
-		support: placementTestNeighbourOutlineBlock{placementTestOutlineBlock{box: cube.Box(0, 0, 0, 1, 1, 1)}},
-	})}
-	src.unknown[target] = true
-	pose := PlacementPose{Position: mgl64.Vec3{17.5, 64, 0.5}, EyeHeight: 1.62}
-	opts := PlacementPlanOptions{Reach: 5, Faces: []cube.Face{cube.FaceEast}, FreeAim: true}
-	plan, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, Stone{}, Stone{}, opts)
-	if ok || !src.unknown[target] {
-		t.Fatalf("outline loaded unknown terrain: plan = %+v, %v; target unknown = %v", plan, ok, src.unknown[target])
-	}
-}
-
-type placementTestLoadingSource struct{ *placementTestSource }
-
-func (s *placementTestLoadingSource) Block(pos cube.Pos) world.Block {
-	delete(s.unknown, pos)
-	return s.placementTestSource.Block(pos)
-}
-
-type placementTestNeighbourOutlineBlock struct{ placementTestOutlineBlock }
-
-func (b placementTestNeighbourOutlineBlock) Model() world.BlockModel { return b }
-
-func (b placementTestNeighbourOutlineBlock) SelectionBBox(pos cube.Pos, src world.BlockSource) []cube.BBox {
-	src.Block(pos.Side(cube.FaceEast))
-	return b.placementTestOutlineBlock.SelectionBBox(pos, src)
 }
 
 func TestBlock_PlanUsePlacementEmptiesABucket(t *testing.T) {

@@ -14,9 +14,9 @@ type BlockModel interface {
 	FaceSolid(pos cube.Pos, face cube.Face, s BlockSource) bool
 }
 
-// SelectionModel supplies the outline used for targeting when it differs from collision.
+// SelectionModel supplies a fixed, block-local targeting box distinct from collision.
 type SelectionModel interface {
-	SelectionBBox(pos cube.Pos, s BlockSource) []cube.BBox
+	SelectionBox() cube.BBox
 }
 
 // unknownModel is the model used for unknown blocks. It is the equivalent of a fully solid model.

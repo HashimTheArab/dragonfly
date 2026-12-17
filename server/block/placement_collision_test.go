@@ -127,15 +127,15 @@ func TestSnowLayer_CollisionAndSelection(t *testing.T) {
 		if !ok {
 			t.Fatalf("snow %+v has no selection outline", layer)
 		}
-		want := []cube.BBox{cube.Box(0, 0, 0, 1, float64(layer.Height+1)/8, 1)}
-		if got := outline.SelectionBBox(pos, nil); !slices.Equal(got, want) {
+		want := cube.Box(0, 0, 0, 1, float64(layer.Height+1)/8, 1)
+		if got := outline.SelectionBox(); got != want {
 			t.Errorf("snow %+v outline = %v, want %v", layer, got, want)
 		}
 		start, end := mgl64.Vec3{0.5, 2, 0.5}, mgl64.Vec3{0.5, -1, 0.5}
 		if _, hit := trace.BlockIntercept(pos, nil, b, start, end); hit != (layer.Height > 0) {
 			t.Errorf("snow %+v collision ray hit = %v", layer, hit)
 		}
-		if hit, ok := trace.BlockSelectionIntercept(pos, nil, b, start, end); !ok || hit.Position().Y() != want[0].Max().Y() {
+		if hit, ok := trace.BlockSelectionIntercept(pos, nil, b, start, end); !ok || hit.Position().Y() != want.Max().Y() {
 			t.Errorf("snow %+v targeting ray hit = %v at %v", layer, ok, hit.Position())
 		}
 	}

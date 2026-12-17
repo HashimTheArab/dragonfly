@@ -222,10 +222,7 @@ func supportAim(src PlacementSource, eye mgl64.Vec3, reach float64, blind bool, 
 		if !loaded || !canClick(support) {
 			return nil, cube.BBox{}, false
 		}
-		bounds, known := placementOutlineBounds(support, clicked, src)
-		if !known {
-			return nil, cube.BBox{}, false
-		}
+		bounds := placementOutlineBounds(support)
 		return func(sample mgl64.Vec3) (cube.Rotation, mgl64.Vec3, bool) {
 			if !blind {
 				return placementAim(src, eye, reach, clicked, face, support, sample)
@@ -290,11 +287,7 @@ func (m *clickMemo) freeAimMayDiffer(src PlacementSource, faces []cube.Face, cli
 		if !loaded || !canClick(support) {
 			continue
 		}
-		bounds, known := placementOutlineBounds(support, clicked, src)
-		if !known {
-			continue
-		}
-		_, samples := placementClickSamples(face, bounds)
+		_, samples := placementClickSamples(face, placementOutlineBounds(support))
 		for i := range samples {
 			if m[face][i] != clickFacingFree {
 				return true
@@ -462,17 +455,11 @@ func placementRuntimeID(registry world.BlockRegistry, b world.Block) (uint32, bo
 	return registry.StateToRuntimeID(name, properties)
 }
 
-func placementOutlineBounds(support world.Block, pos cube.Pos, src PlacementSource) (cube.BBox, bool) {
-	bounds := cube.Box(0, 0, 0, 1, 1, 1)
-	model, ok := support.Model().(world.SelectionModel)
-	if !ok {
-		return bounds, true
+func placementOutlineBounds(support world.Block) cube.BBox {
+	if model, ok := support.Model().(world.SelectionModel); ok {
+		return model.SelectionBox()
 	}
-	view := &placementVisibilitySource{PlacementSource: src, known: true}
-	if outline := model.SelectionBBox(pos, view); len(outline) == 1 {
-		bounds = outline[0]
-	}
-	return bounds, view.known
+	return cube.Box(0, 0, 0, 1, 1, 1)
 }
 
 // placementClickSamples keeps valid block-local click heights and also tries
