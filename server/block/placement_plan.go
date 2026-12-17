@@ -124,7 +124,7 @@ func PlanScaffold(src PlacementSource, registry world.BlockRegistry, pose Placem
 		}
 		after := &placementView{src: src, changes: plan.Changes, known: true}
 		placed, ok := PlanPlacement(after, registry, pose, target, required, material, opts)
-		if ok && standsWithout(src, registry, slices.Concat(plan.Changes, placed.Changes), target, required, cell) {
+		if ok && standsWithout(src, registry, slices.Concat(plan.Changes, placed.Changes), target, required, cell, opts.Accept == nil) {
 			return cell, plan, true
 		}
 	}
@@ -147,8 +147,11 @@ func scaffoldFalls(src PlacementSource, cell cube.Pos, scaffold world.Block) (fa
 // result: an update may rewrite the block, such as a fence dropping the arm it
 // had towards removed, as long as the result still matches. A block whose
 // update cannot be predicted does not count as standing.
-func standsWithout(src PlacementSource, registry world.BlockRegistry, changes []PredictedBlockChange, target cube.Pos, required world.Block, removed cube.Pos) (stands bool) {
-	view := &placementView{src: src, changes: append(changes, PredictedBlockChange{Pos: removed, Block: Air{}}), known: true}
+func standsWithout(src PlacementSource, registry world.BlockRegistry, changes []PredictedBlockChange, target cube.Pos, required world.Block, removed cube.Pos, assumeLegacySingleLayer bool) (stands bool) {
+	view := &placementView{
+		src: src, changes: append(changes, PredictedBlockChange{Pos: removed, Block: Air{}}), known: true,
+		limits: placementLimits{assumeLegacySingleLayer: assumeLegacySingleLayer},
+	}
 	ticker, ok := view.Block(target).(world.NeighbourUpdateTicker)
 	if !ok {
 		return view.known

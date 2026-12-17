@@ -597,8 +597,11 @@ func TestBlock_PlanScaffoldStartsASidewaysRow(t *testing.T) {
 	fence := WoodFence{Wood: OakWood()}
 	corner := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{{1, 64, 0}: Stone{}})
 	opts.Expected = func(pos cube.Pos) (world.Block, bool) { return fence, pos == target }
-	if cell, _, ok := PlanScaffold(corner, world.DefaultBlockRegistry, user, target, fence, fence, Dirt{}, func(cell cube.Pos) bool { return cell == cube.Pos{1, 65, 0} }, opts); !ok || cell != (cube.Pos{1, 65, 0}) {
-		t.Fatalf("fence scaffold = %v, %v; want one on the stone beside it", cell, ok)
+	for _, ground := range []world.Block{Air{}, Water{Depth: 7}} {
+		corner.blocks[target] = ground
+		if cell, _, ok := PlanScaffold(corner, world.DefaultBlockRegistry, user, target, fence, fence, Dirt{}, func(cell cube.Pos) bool { return cell == cube.Pos{1, 65, 0} }, opts); !ok || cell != (cube.Pos{1, 65, 0}) {
+			t.Fatalf("fence scaffold over %T = %v, %v; want one on the stone beside it", ground, cell, ok)
+		}
 	}
 	// A block a scaffold holds up falls or breaks once it is removed.
 	above := target.Side(cube.FaceUp)
