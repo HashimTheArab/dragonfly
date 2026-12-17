@@ -13,7 +13,21 @@ import "github.com/df-mc/dragonfly/server/block/cube"
 // many of those layers hold a block: 1 when only the first does, and 0 when the blocks at the position are not
 // known, which light does not enter. Once limit positions are lit, no further positions are added.
 func SpreadBlockLight(br BlockRegistry, blocksAt func(pos cube.Pos) (first, second uint32, layers int), sources []cube.Pos, limit int) map[cube.Pos]uint8 {
-	a := spreadArea{br: br, blocksAt: blocksAt, sections: make(map[cube.Pos]*spreadSection)}
+	return spreadBlockLight(br, br.FilteringBlock, blocksAt, sources, limit)
+}
+
+// SpreadPossibleBlockLight spreads light as SpreadBlockLight does, using
+// the least dampening each block could apply when the registry knows a range.
+func SpreadPossibleBlockLight(br BlockRegistry, blocksAt func(pos cube.Pos) (first, second uint32, layers int), sources []cube.Pos, limit int) map[cube.Pos]uint8 {
+	filter := br.FilteringBlock
+	if bounds, ok := br.(interface{ MinimumFilteringBlock(uint32) uint8 }); ok {
+		filter = bounds.MinimumFilteringBlock
+	}
+	return spreadBlockLight(br, filter, blocksAt, sources, limit)
+}
+
+func spreadBlockLight(br BlockRegistry, filter func(uint32) uint8, blocksAt func(pos cube.Pos) (first, second uint32, layers int), sources []cube.Pos, limit int) map[cube.Pos]uint8 {
+	a := spreadArea{filter: filter, blocksAt: blocksAt, sections: make(map[cube.Pos]*spreadSection)}
 	queue := newLightQueue(initialLightQueueCapacity)
 	lit := 0
 	raise := func(pos cube.Pos, level uint8) {
@@ -74,7 +88,7 @@ type spreadSection struct {
 
 // spreadArea holds the sections SpreadBlockLight has reached, so each position's blocks are read once.
 type spreadArea struct {
-	br       BlockRegistry
+	filter   func(uint32) uint8
 	blocksAt func(pos cube.Pos) (first, second uint32, layers int)
 	sections map[cube.Pos]*spreadSection
 	lastKey  cube.Pos
@@ -106,7 +120,7 @@ func (a *spreadArea) filtering(s *spreadSection, i int, pos cube.Pos) (uint8, bo
 		s.filter[i] = unknownBlocks
 		return 0, false
 	}
-	f := highestLayer(a.br.FilteringBlock, first, second, layers)
+	f := highestLayer(a.filter, first, second, layers)
 	s.filter[i] = f + 1
 	return f, true
 }

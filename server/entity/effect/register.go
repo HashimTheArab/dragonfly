@@ -55,6 +55,7 @@ func init() {
 	Register(packet.EffectOozing, Oozing)
 	Register(packet.EffectInfested, Infested)
 	Register(packet.EffectRaidOmen, RaidOmen)
+	Register(packet.EffectFreezing, Freezing)
 }
 
 var (

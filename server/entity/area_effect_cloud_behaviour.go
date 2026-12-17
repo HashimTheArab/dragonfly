@@ -143,7 +143,7 @@ func (a *AreaEffectCloudBehaviour) applyEffects(pos mgl64.Vec3, ent *Ent, entiti
 			l := e.(Living)
 			for _, eff := range a.Effects() {
 				if lasting, ok := eff.Type().(effect.LastingType); ok {
-					l.AddEffect(effect.New(lasting, eff.Level(), eff.Duration()/4))
+					l.AddEffect(effect.New(lasting, eff.Level(), eff.Duration()/potion.LingeringDurationDivisor))
 					continue
 				}
 				l.AddEffect(eff)
