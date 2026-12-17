@@ -397,26 +397,6 @@ func TestBlock_PlanUsePlacementEmptiesABucket(t *testing.T) {
 			}
 		}
 	})
-	t.Run("lichen reach and click height", func(t *testing.T) {
-		support := target.Side(cube.FaceDown)
-		lichen, ok := world.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(1)})
-		if !ok {
-			t.Fatal("missing floor lichen")
-		}
-		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{support: lichen, support.Side(cube.FaceDown): Stone{}})
-		for _, freeAim := range []bool{false, true} {
-			opts := PlacementPlanOptions{Reach: 5, Faces: []cube.Face{cube.FaceUp}, FreeAim: freeAim}
-			pose := PlacementPose{Position: mgl64.Vec3{0.5, 66.5, 0.5}, EyeHeight: 1.62}
-			if _, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, pose, target, water, bucket, opts); ok {
-				t.Errorf("bucket reached lichen too early with free aim %v", freeAim)
-			}
-			pose.Position[1] = 65.8
-			plan, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, pose, target, water, bucket, opts)
-			if !ok || plan.Clicked != support || plan.Offset.Y() != 1.0/16 {
-				t.Errorf("bucket plan = %+v, %v with free aim %v; want the lichen surface", plan, ok, freeAim)
-			}
-		}
-	})
 	t.Run("snow face through slab gap", func(t *testing.T) {
 		support := cube.Pos{0, 64, 0}
 		pose := PlacementPose{Position: mgl64.Vec3{5.31, 64.565 - 1.62, 0.5}, EyeHeight: 1.62}

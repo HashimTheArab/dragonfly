@@ -168,6 +168,27 @@ func TestSnowLayer_CollisionAndSelection(t *testing.T) {
 	}
 }
 
+func TestGlowLichen_SelectionReachAndCollision(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	lichen, ok := world.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(1)})
+	if !ok {
+		t.Fatal("missing floor lichen")
+	}
+	pos := cube.Pos{0, 63, 0}
+	far, near := mgl64.Vec3{0.5, 68.12, 0.5}, mgl64.Vec3{0.5, 67.42, 0.5}
+	down := mgl64.Vec3{0, -5, 0}
+	if _, ok := trace.BlockSelectionIntercept(pos, nil, lichen, far, far.Add(down)); ok {
+		t.Fatal("selection reached the lichen too early")
+	}
+	hit, ok := trace.BlockSelectionIntercept(pos, nil, lichen, near, near.Add(down))
+	if !ok || hit.Face() != cube.FaceUp || hit.Position().Y() != 63+1.0/16 {
+		t.Fatalf("selection hit = %v, %v; want the lichen surface", hit, ok)
+	}
+	if _, ok := trace.BlockIntercept(pos, nil, lichen, near, near.Add(down)); ok {
+		t.Fatal("collision ray hit the lichen")
+	}
+}
+
 // TestCanReplace_UnknownBlocks fails when a listed block leaves the palette or
 // gains an implementation, which must then carry the rule itself.
 func TestCanReplace_UnknownBlocks(t *testing.T) {
