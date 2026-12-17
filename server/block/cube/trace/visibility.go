@@ -18,7 +18,7 @@ const (
 	VisibilityBlocked
 )
 
-// BlockVisibility checks a segment against block models.
+// BlockVisibility checks a segment against block selection outlines.
 // Invalid geometry is distinct from terrain obstruction, so it cannot be
 // mistaken for protective cover.
 // Every visited cell must lie within bounds, including ignored cells. Ignored
@@ -40,7 +40,7 @@ func BlockVisibility(src world.BlockSource, bounds cube.Range, start, end mgl64.
 		if slices.Contains(ignored, pos) {
 			return true
 		}
-		if BlockIntersects(pos, src, src.Block(pos), start, end) {
+		if blockIntersects(pos, src, src.Block(pos), start, end, true) {
 			result = VisibilityBlocked
 			return false
 		}

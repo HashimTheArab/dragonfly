@@ -115,7 +115,10 @@ func (b unknownBlock) EncodeBlock() (string, map[string]any) {
 }
 
 // Model ...
-func (unknownBlock) Model() BlockModel {
+func (b unknownBlock) Model() BlockModel {
+	if metadata, ok := b.placementItem.(interface{ Model() BlockModel }); ok {
+		return metadata.Model()
+	}
 	return unknownModel{}
 }
 

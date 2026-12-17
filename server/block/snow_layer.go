@@ -1,9 +1,11 @@
 package block
 
-import "github.com/df-mc/dragonfly/server/world"
+import (
+	"github.com/df-mc/dragonfly/server/block/cube"
+	"github.com/df-mc/dragonfly/server/world"
+)
 
-// SnowLayer supplies state, item quantity and replaceability for layered snow.
-// It does not implement placement, melting or a world.Block model.
+// SnowLayer supplies state, item quantity, replaceability and geometry for layered snow.
 type SnowLayer struct {
 	// Height is the encoded number of additional layers, from zero to seven.
 	Height  int
@@ -23,6 +25,26 @@ func (s SnowLayer) PlacementItemCount() int { return s.Height + 1 }
 
 // ReplaceableBy reports whether the snow is less than a full block high.
 func (s SnowLayer) ReplaceableBy(world.Block) bool { return s.Height < 7 }
+
+// Model returns the geometry for this layer count.
+func (s SnowLayer) Model() world.BlockModel { return snowLayerModel(s.Height) }
+
+type snowLayerModel int
+
+func (height snowLayerModel) BBox(cube.Pos, world.BlockSource) []cube.BBox {
+	if height == 0 {
+		return nil
+	}
+	return []cube.BBox{cube.Box(0, 0, 0, 1, float64(height)/8, 1)}
+}
+
+func (height snowLayerModel) SelectionBBox(cube.Pos, world.BlockSource) []cube.BBox {
+	return []cube.BBox{cube.Box(0, 0, 0, 1, float64(height+1)/8, 1)}
+}
+
+func (height snowLayerModel) FaceSolid(_ cube.Pos, face cube.Face, _ world.BlockSource) bool {
+	return face == cube.FaceDown && height > 0
+}
 
 // allSnowLayers enumerates the palette states with snow-layer item metadata.
 func allSnowLayers() (all []world.BlockType) {

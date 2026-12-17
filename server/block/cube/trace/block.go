@@ -37,12 +37,18 @@ func (r BlockResult) BlockPosition() cube.Pos {
 	return r.blockPos
 }
 
-// BlockIntercept performs a ray trace and calculates the point on the block model's edge nearest to the start position
+// BlockIntercept performs a ray trace and calculates the point on the block's selection outline nearest to the start position
 // that the ray collided with.
 // BlockIntercept returns a BlockResult with the block collided with and with the colliding vector closest to the start position,
 // if no colliding point was found, a zero BlockResult is returned and ok is false.
 func BlockIntercept(pos cube.Pos, src world.BlockSource, b world.Block, start, end mgl64.Vec3) (result BlockResult, ok bool) {
-	bbs := b.Model().BBox(pos, src)
+	m := b.Model()
+	var bbs []cube.BBox
+	if outline, ok := m.(world.SelectionModel); ok {
+		bbs = outline.SelectionBBox(pos, src)
+	} else {
+		bbs = m.BBox(pos, src)
+	}
 	if len(bbs) == 0 {
 		return
 	}
@@ -76,7 +82,16 @@ func BlockIntercept(pos cube.Pos, src world.BlockSource, b world.Block, start, e
 // BlockIntercept, it only reports whether an intersection exists and does not calculate the closest hit position, face,
 // or bounding box.
 func BlockIntersects(pos cube.Pos, src world.BlockSource, b world.Block, start, end mgl64.Vec3) bool {
+	return blockIntersects(pos, src, b, start, end, false)
+}
+
+func blockIntersects(pos cube.Pos, src world.BlockSource, b world.Block, start, end mgl64.Vec3, selection bool) bool {
 	m := b.Model()
+	if selection {
+		if outline, ok := m.(world.SelectionModel); ok {
+			return intersectsBoxes(outline.SelectionBBox(pos, src), pos, start, end)
+		}
+	}
 	switch m.(type) {
 	case model.Empty:
 		return false
@@ -84,7 +99,11 @@ func BlockIntersects(pos cube.Pos, src world.BlockSource, b world.Block, start, 
 		return BBoxIntersects(cube.Box(0, 0, 0, 1, 1, 1).Translate(pos.Vec3()), start, end)
 	}
 
-	for _, bb := range m.BBox(pos, src) {
+	return intersectsBoxes(m.BBox(pos, src), pos, start, end)
+}
+
+func intersectsBoxes(boxes []cube.BBox, pos cube.Pos, start, end mgl64.Vec3) bool {
+	for _, bb := range boxes {
 		if BBoxIntersects(bb.Translate(pos.Vec3()), start, end) {
 			return true
 		}

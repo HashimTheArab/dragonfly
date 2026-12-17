@@ -322,11 +322,12 @@ func TestBlock_PlanUsePlacementEmptiesABucket(t *testing.T) {
 		support world.Block
 		pose    PlacementPose
 		freeAim bool
+		top     float64
 	}{
-		{name: "stone", support: Stone{}, pose: user},
-		{name: "thin snow", support: snowState(t, 0), pose: user},
-		{name: "clicked block accepts only still water", support: placementTestStillWaterReplaceable{}, pose: user},
-		{name: "thin snow from below", support: snowState(t, 0), pose: PlacementPose{Position: mgl64.Vec3{0.5, 61, 2.5}, EyeHeight: 1.62}, freeAim: true},
+		{name: "stone", support: Stone{}, pose: user, top: 1},
+		{name: "thin snow", support: snowState(t, 0), pose: user, top: 0.125},
+		{name: "clicked block accepts only still water", support: placementTestStillWaterReplaceable{}, pose: user, top: 1},
+		{name: "thin snow from below", support: snowState(t, 0), pose: PlacementPose{Position: mgl64.Vec3{0.5, 61, 2.5}, EyeHeight: 1.62}, freeAim: true, top: 0.125},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			support := target.Side(cube.FaceDown)
@@ -342,12 +343,25 @@ func TestBlock_PlanUsePlacementEmptiesABucket(t *testing.T) {
 			if !ok || plan.Clicked != support || plan.Face != cube.FaceUp {
 				t.Fatalf("bucket plan = %+v, %v; want a click on the block below", plan, ok)
 			}
+			if plan.Offset.Y() != test.top {
+				t.Fatalf("bucket click height = %v, want %v", plan.Offset.Y(), test.top)
+			}
 			if len(plan.Changes) != 1 || plan.Changes[0].Pos != target || plan.Changes[0].Layer != 0 ||
 				!world.MatchesBuiltState(world.DefaultBlockRegistry, src, target, water, plan.Changes[0].Block) {
 				t.Fatalf("bucket writes %+v, want water at the target", plan.Changes)
 			}
 		})
 	}
+	t.Run("thin snow beyond reach", func(t *testing.T) {
+		pose := PlacementPose{Position: mgl64.Vec3{0.5, 66.78, 0.5}, EyeHeight: 1.62}
+		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{target.Side(cube.FaceDown): snowState(t, 0)})
+		for _, freeAim := range []bool{false, true} {
+			opts := PlacementPlanOptions{Reach: 5, Faces: []cube.Face{cube.FaceUp}, FreeAim: freeAim}
+			if plan, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, pose, target, water, bucket, opts); ok {
+				t.Errorf("bucket clicked beyond the outline's reach with free aim %v: %+v", freeAim, plan)
+			}
+		}
+	})
 	if _, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, user, target, Lava{Still: true, Depth: 8}, bucket, PlacementPlanOptions{Reach: 5}); ok {
 		t.Fatal("a water bucket planned lava")
 	}

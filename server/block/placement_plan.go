@@ -222,12 +222,20 @@ func supportAim(src PlacementSource, eye mgl64.Vec3, reach float64, blind bool, 
 		if !loaded || !canClick(support) {
 			return nil, false
 		}
-		if !blind {
-			return func(sample mgl64.Vec3) (cube.Rotation, mgl64.Vec3, bool) {
-				return placementAim(src, eye, reach, clicked, face, support, sample)
-			}, true
+		var outline []cube.BBox
+		if model, ok := support.Model().(world.SelectionModel); ok {
+			outline = model.SelectionBBox(clicked, src)
 		}
 		return func(sample mgl64.Vec3) (cube.Rotation, mgl64.Vec3, bool) {
+			if len(outline) == 1 {
+				min, max := outline[0].Min(), outline[0].Max()
+				for axis := range sample {
+					sample[axis] = min[axis] + sample[axis]*(max[axis]-min[axis])
+				}
+			}
+			if !blind {
+				return placementAim(src, eye, reach, clicked, face, support, sample)
+			}
 			point := clicked.Vec3().Add(sample)
 			if eye.Sub(point).LenSqr() > reach*reach {
 				return cube.Rotation{}, mgl64.Vec3{}, false

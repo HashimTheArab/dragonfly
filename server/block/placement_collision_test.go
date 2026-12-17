@@ -104,6 +104,34 @@ func snowState(t *testing.T, height int) world.Block {
 	return b
 }
 
+func TestSnowLayer_CollisionAndSelection(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	pos := cube.Pos{}
+	for _, state := range allSnowLayers() {
+		layer := state.(SnowLayer)
+		b, ok := world.BlockByName(layer.EncodeBlock())
+		if !ok {
+			t.Fatalf("missing snow state %+v", layer)
+		}
+		model := b.Model()
+		var collision []cube.BBox
+		if layer.Height > 0 {
+			collision = []cube.BBox{cube.Box(0, 0, 0, 1, float64(layer.Height)/8, 1)}
+		}
+		if got := model.BBox(pos, nil); !slices.Equal(got, collision) {
+			t.Errorf("snow %+v collision = %v, want %v", layer, got, collision)
+		}
+		outline, ok := model.(world.SelectionModel)
+		if !ok {
+			t.Fatalf("snow %+v has no selection outline", layer)
+		}
+		want := []cube.BBox{cube.Box(0, 0, 0, 1, float64(layer.Height+1)/8, 1)}
+		if got := outline.SelectionBBox(pos, nil); !slices.Equal(got, want) {
+			t.Errorf("snow %+v outline = %v, want %v", layer, got, want)
+		}
+	}
+}
+
 // TestCanReplace_UnknownBlocks fails when a listed block leaves the palette or
 // gains an implementation, which must then carry the rule itself.
 func TestCanReplace_UnknownBlocks(t *testing.T) {
