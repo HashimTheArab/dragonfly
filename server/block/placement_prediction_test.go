@@ -569,6 +569,9 @@ func TestBlock_PredictionWithLegacyLayerSource(t *testing.T) {
 	}
 
 	src.liquids[target] = Water{Still: true, Depth: 8}
+	if changes, known := PredictPlacement(src, &pose, clicked, cube.FaceUp, mgl64.Vec3{.5, 1, .5}, Cobblestone{}); known {
+		t.Errorf("prediction with a legacy source and hidden water reported known writes: %v", changes)
+	}
 	opts.Accept = func(changes []PredictedBlockChange) bool {
 		_, writesLayerOne := PredictedBlockAt(changes, target, 1)
 		return !writesLayerOne

@@ -10,7 +10,8 @@ import (
 // PlacementSource exposes the world state needed to predict a block's
 // UseOnBlock behaviour. Sources that also implement world.SecondaryBlockSource
 // expose the secondary layer even where the primary block is liquid. Ordinary
-// plans with legacy sources assume such cells have an empty secondary layer.
+// placement plans with legacy sources assume such cells have an empty
+// secondary layer. PredictPlacement requires every affected layer to be known.
 // A detached world.Tx reports the secondary layer as unknown if its view
 // cannot read it.
 type PlacementSource interface {
@@ -77,9 +78,9 @@ func PredictPlacement(src PlacementSource, pose *PlacementPose, clickedPos cube.
 type placementLimits struct {
 	// reach is the largest eye distance to each placed cell's centre. Zero
 	// disables the check.
-	reach         float64
-	actors        []world.PlacementActor
-	reserveWrites bool
+	reach                   float64
+	actors                  []world.PlacementActor
+	assumeLegacySingleLayer bool
 }
 
 // predictPlacementWithLimits predicts placement and refuses the whole placement
@@ -181,7 +182,7 @@ func (v *placementView) SecondaryBlockLoaded(pos cube.Pos) (world.Block, bool) {
 }
 
 func (v *placementView) secondaryBlock(pos cube.Pos) world.Block {
-	b, _ := v.readSecondaryBlock(pos, !v.limits.reserveWrites)
+	b, _ := v.readSecondaryBlock(pos, v.limits.assumeLegacySingleLayer)
 	return b
 }
 

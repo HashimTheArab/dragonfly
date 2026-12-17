@@ -342,7 +342,7 @@ func planClick(src PlacementSource, registry world.BlockRegistry, pose Placement
 		return PlacementPlan{}, false
 	}
 	eye := pose.Position.Add(mgl64.Vec3{0, pose.EyeHeight, 0})
-	limits := placementLimits{reach: opts.Reach, actors: opts.Actors, reserveWrites: opts.Accept != nil}
+	limits := placementLimits{reach: opts.Reach, actors: opts.Actors, assumeLegacySingleLayer: opts.Accept == nil}
 	match := placementMatch{src: src, registry: registry, target: target, required: required, expected: opts.Expected, targetLayer: layer}
 	for _, face := range faces {
 		if face < cube.FaceDown || face > cube.FaceEast {
