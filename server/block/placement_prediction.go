@@ -9,8 +9,10 @@ import (
 
 // PlacementSource exposes the world state needed to predict a block's
 // UseOnBlock behaviour. Sources that also implement world.SecondaryBlockSource
-// expose the secondary layer even where the primary block is liquid. Other
-// sources assume cells with a primary liquid have an empty secondary layer.
+// expose the secondary layer even where the primary block is liquid. Ordinary
+// plans with legacy sources assume such cells have an empty secondary layer.
+// A detached world.Tx reports the secondary layer as unknown if its view
+// cannot read it.
 type PlacementSource interface {
 	world.LiquidSource
 	BlockLoaded(cube.Pos) (world.Block, bool)
@@ -175,23 +177,38 @@ func (v *placementView) Liquid(pos cube.Pos) (world.Liquid, bool) {
 }
 
 func (v *placementView) SecondaryBlockLoaded(pos cube.Pos) (world.Block, bool) {
-	return v.SecondaryBlockForPlacement(pos, false)
+	return v.readSecondaryBlock(pos, false)
 }
 
 func (v *placementView) secondaryBlock(pos cube.Pos) world.Block {
-	b, _ := v.SecondaryBlockForPlacement(pos, !v.limits.reserveWrites)
+	b, _ := v.readSecondaryBlock(pos, !v.limits.reserveWrites)
 	return b
 }
 
-func (v *placementView) SecondaryBlockForPlacement(pos cube.Pos, assumeSingleLayer bool) (world.Block, bool) {
-	if b, written := PredictedBlockAt(v.changes, pos, 1); written {
+func (v *placementView) readSecondaryBlock(pos cube.Pos, assumeLegacyEmpty bool) (world.Block, bool) {
+	src := PlacementSource(v)
+	for {
+		staged, ok := src.(*placementView)
+		if !ok {
+			break
+		}
+		if b, written := PredictedBlockAt(staged.changes, pos, 1); written {
+			return b, true
+		}
+		src = staged.src
+	}
+	b, loaded := world.SecondaryBlockFromSource(src, pos)
+	if loaded {
 		return b, true
 	}
-	b, loaded := world.SecondaryBlockForPlacement(v.src, pos, assumeSingleLayer)
-	if !loaded {
-		v.known = false
+	if _, exact := src.(world.SecondaryBlockSource); assumeLegacyEmpty && !exact {
+		primary, known := src.BlockLoaded(pos)
+		if _, liquid := primary.(world.Liquid); known && liquid {
+			return nil, true
+		}
 	}
-	return b, loaded
+	v.known = false
+	return nil, false
 }
 
 func (v *placementView) SetBlock(pos cube.Pos, b world.Block, opts *world.SetOpts) {

@@ -528,6 +528,19 @@ func (s exactPlacementTestSource) SecondaryBlockLoaded(pos cube.Pos) (world.Bloc
 
 type legacyBlockTransactionView struct{ world.BlockTransactionView }
 
+type pendingSecondaryTransaction struct {
+	*world.Tx
+	target cube.Pos
+	liquid world.Liquid
+}
+
+func (s pendingSecondaryTransaction) SecondaryBlockLoaded(pos cube.Pos) (world.Block, bool) {
+	if pos == s.target {
+		return s.liquid, true
+	}
+	return s.Tx.SecondaryBlockLoaded(pos)
+}
+
 func TestBlock_PredictionWithLegacyLayerSource(t *testing.T) {
 	clicked := cube.Pos{0, 64, 0}
 	target := clicked.Side(cube.FaceUp)
@@ -567,6 +580,30 @@ func TestBlock_PredictionWithLegacyLayerSource(t *testing.T) {
 	if _, ok := PlanPlacement(exact, world.DefaultBlockRegistry, pose, target, Cobblestone{}, Cobblestone{}, opts); ok {
 		t.Error("planned placement over a reserved secondary layer")
 	}
+	w := world.Config{Synchronous: true}.New()
+	defer w.Close()
+	if err := w.Do(func(tx *world.Tx) {
+		tx.SetBlock(clicked, Stone{}, nil)
+		tx.SetBlock(target, src.blocks[target], nil)
+		pending := pendingSecondaryTransaction{tx, target, src.liquids[target]}
+		if _, ok := PlanPlacement(pending, world.DefaultBlockRegistry, pose, target, Cobblestone{}, Cobblestone{}, opts); ok {
+			t.Error("planned placement ignored the transaction wrapper's reserved secondary layer")
+		}
+	}).Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	stage = newPlacementViewForTest(exact)
+	complete = world.RunBlockTransaction(legacyBlockTransactionView{stage}, func(tx *world.Tx) {
+		changes, known := PredictPlacement(tx, &pose, clicked, cube.FaceUp, mgl64.Vec3{.5, 1, .5}, Cobblestone{})
+		if known {
+			t.Errorf("prediction with an opaque secondary layer reported known writes: %v", changes)
+		}
+	})
+	if !complete {
+		t.Error("opaque legacy transaction did not complete")
+	}
+
 	opts.Accept = nil
 	plan, ok = PlanPlacement(exact, world.DefaultBlockRegistry, pose, target, Cobblestone{}, Cobblestone{}, opts)
 	if !ok {
@@ -576,6 +613,16 @@ func TestBlock_PredictionWithLegacyLayerSource(t *testing.T) {
 		PredictedBlockChange{Pos: target, Block: Air{}, Layer: 1},
 		PredictedBlockChange{Pos: target, Block: Cobblestone{}},
 	)
+	complete = world.RunBlockTransaction(stage, func(tx *world.Tx) {
+		changes, known := PredictPlacement(tx, &pose, clicked, cube.FaceUp, mgl64.Vec3{.5, 1, .5}, Cobblestone{})
+		if !known {
+			t.Fatal("detached transaction with an exact secondary reader could not predict the placement")
+		}
+		assertPlacementChanges(t, changes, plan.Changes...)
+	})
+	if !complete {
+		t.Error("exact detached transaction did not complete")
+	}
 }
 
 type unavailableSecondarySource struct{ PlacementSource }

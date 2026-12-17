@@ -18,27 +18,13 @@ func LiquidFromLayers(read func(layer uint8) (Block, bool)) (Liquid, bool) {
 	return nil, false
 }
 
-// SecondaryBlockFromSource reads layer one without assuming primary liquid
-// means that the secondary layer is empty.
+// SecondaryBlockFromSource reads layer one. If a source has no exact layer
+// reader, a primary liquid hides any secondary block, so it returns false.
+// Other primary blocks use Liquid to look for a secondary liquid.
 func SecondaryBlockFromSource(src interface {
 	LiquidSource
 	BlockLoaded(cube.Pos) (Block, bool)
 }, pos cube.Pos) (Block, bool) {
-	return SecondaryBlockForPlacement(src, pos, false)
-}
-
-// SecondaryBlockForPlacement reads layer one using exact data where exposed.
-// With assumeSingleLayer, a legacy source may treat primary liquid as occupying
-// a single-layer cell. A source with an exact reader can still report unknown.
-func SecondaryBlockForPlacement(src interface {
-	LiquidSource
-	BlockLoaded(cube.Pos) (Block, bool)
-}, pos cube.Pos, assumeSingleLayer bool) (Block, bool) {
-	if staged, ok := src.(interface {
-		SecondaryBlockForPlacement(cube.Pos, bool) (Block, bool)
-	}); ok {
-		return staged.SecondaryBlockForPlacement(pos, assumeSingleLayer)
-	}
 	if exact, ok := src.(SecondaryBlockSource); ok {
 		return exact.SecondaryBlockLoaded(pos)
 	}
@@ -47,7 +33,7 @@ func SecondaryBlockForPlacement(src interface {
 		return nil, false
 	}
 	if _, liquid := primary.(Liquid); liquid {
-		return nil, assumeSingleLayer
+		return nil, false
 	}
 	if secondary, present := src.Liquid(pos); present {
 		return secondary, true
