@@ -26,8 +26,7 @@ var replaceableUnknownBlocks = map[string]bool{
 }
 
 // newUnknownBlock returns the block for state s without an implementation.
-// It carries the light values of s itself, since a block such as a copper
-// bulb or a lava cauldron gives off light in some states only.
+// It carries state-specific light and supported model data from the palette.
 func newUnknownBlock(s BlockState) unknownBlock {
 	b := unknownBlock{BlockState: s}
 	hash, _ := networkBlockHash(s.Name, s.Properties, nil)
@@ -35,6 +34,13 @@ func newUnknownBlock(s BlockState) unknownBlock {
 	if state, ok := block.StateByHash(hash); ok && vanillaStateNamed(state, s.Name) {
 		if values, ok := block.PropertiesAt(state.Properties); ok {
 			b.light = stateLight{emission: values.LightEmission, dampening: values.LightDampening, minimumDampening: values.LightDampening, known: true}
+			if s.Name == "minecraft:glow_lichen" {
+				collision, known := block.Shape(values.CollisionShape)
+				outline, available := block.Shape(values.OutlineShape)
+				if known && len(collision) == 0 && available && len(outline) == 1 {
+					b.selectionOnly = selectionOnlyModel(values.OutlineShape)
+				}
+			}
 		}
 	}
 	return b

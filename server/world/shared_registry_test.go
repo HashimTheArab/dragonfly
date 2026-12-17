@@ -7,6 +7,7 @@ import (
 	"github.com/cinnabar-mc/protocolgen/generated/data"
 	sharedblock "github.com/cinnabar-mc/protocolgen/generated/data/block"
 	shareditem "github.com/cinnabar-mc/protocolgen/generated/data/item"
+	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
 
@@ -55,6 +56,43 @@ func TestSharedPaletteCoversEveryState(t *testing.T) {
 		}
 		if _, ok := unknownBlockProps[name]; !ok {
 			t.Errorf("%s has no shared fallback properties", name)
+		}
+	}
+}
+
+func TestGlowLichenModelMatchesSharedPalette(t *testing.T) {
+	palette := NewBlockRegistry()
+	palette.Finalize()
+	for bits := range 64 {
+		b, ok := palette.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(bits)})
+		if !ok {
+			t.Fatalf("lichen state %d is missing", bits)
+		}
+		model := b.Model()
+		if got := model.BBox(cube.Pos{}, nil); len(got) != 0 {
+			t.Errorf("lichen state %d has collision boxes %v", bits, got)
+		}
+		for _, face := range cube.Faces() {
+			if model.FaceSolid(cube.Pos{}, face, nil) {
+				t.Errorf("lichen state %d has solid face %v", bits, face)
+			}
+		}
+		outline, ok := model.(SelectionModel)
+		if !ok {
+			t.Errorf("lichen state %d has no selection box", bits)
+			continue
+		}
+		hash, ok := palette.RuntimeIDToHash(palette.BlockRuntimeID(b))
+		state, found := sharedblock.StateByHash(hash)
+		props, available := sharedblock.PropertiesAt(state.Properties)
+		boxes, hasShape := sharedblock.Shape(props.OutlineShape)
+		if !ok || !found || !available || !hasShape || len(boxes) != 1 {
+			t.Fatalf("lichen state %d needs a single outline in the shared palette", bits)
+		}
+		want := boxes[0]
+		got := outline.SelectionBox()
+		if got != cube.Box(float64(want[0]), float64(want[1]), float64(want[2]), float64(want[3]), float64(want[4]), float64(want[5])) {
+			t.Errorf("lichen state %d outline = %v, want %v", bits, got, want)
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package world
 
 import (
+	sharedblock "github.com/cinnabar-mc/protocolgen/generated/data/block"
 	"github.com/df-mc/dragonfly/server/block/cube"
 )
 
@@ -17,6 +18,18 @@ type BlockModel interface {
 // SelectionModel supplies a fixed, block-local targeting box distinct from collision.
 type SelectionModel interface {
 	SelectionBox() cube.BBox
+}
+
+type selectionOnlyModel uint16
+
+func (selectionOnlyModel) BBox(cube.Pos, BlockSource) []cube.BBox { return nil }
+
+func (selectionOnlyModel) FaceSolid(cube.Pos, cube.Face, BlockSource) bool { return false }
+
+func (m selectionOnlyModel) SelectionBox() cube.BBox {
+	boxes, _ := sharedblock.Shape(uint16(m))
+	box := boxes[0]
+	return cube.Box(float64(box[0]), float64(box[1]), float64(box[2]), float64(box[3]), float64(box[4]), float64(box[5]))
 }
 
 // unknownModel is the model used for unknown blocks. It is the equivalent of a fully solid model.

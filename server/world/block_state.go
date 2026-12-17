@@ -78,8 +78,9 @@ type BlockState struct {
 // states that haven't yet been added.
 type unknownBlock struct {
 	BlockState
-	light stateLight
-	data  map[string]any
+	light         stateLight
+	selectionOnly selectionOnlyModel
+	data          map[string]any
 	// placementItem supplies inventory semantics without installing block behaviour.
 	placementItem Item
 }
@@ -118,6 +119,9 @@ func (b unknownBlock) EncodeBlock() (string, map[string]any) {
 func (b unknownBlock) Model() BlockModel {
 	if metadata, ok := b.placementItem.(interface{ Model() BlockModel }); ok {
 		return metadata.Model()
+	}
+	if b.selectionOnly != 0 {
+		return b.selectionOnly
 	}
 	return unknownModel{}
 }
