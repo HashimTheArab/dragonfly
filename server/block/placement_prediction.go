@@ -9,7 +9,8 @@ import (
 
 // PlacementSource exposes the world state needed to predict a block's
 // UseOnBlock behaviour. Sources that also implement world.SecondaryBlockSource
-// expose the secondary layer even where the primary block is liquid.
+// expose the secondary layer even where the primary block is liquid. Other
+// sources assume cells with a primary liquid have an empty secondary layer.
 type PlacementSource interface {
 	world.LiquidSource
 	BlockLoaded(cube.Pos) (world.Block, bool)

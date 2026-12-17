@@ -18,9 +18,10 @@ func LiquidFromLayers(read func(layer uint8) (Block, bool)) (Liquid, bool) {
 	return nil, false
 }
 
-// SecondaryBlockFromSource reads layer one. Sources without an exact layer
-// reader can only resolve the secondary liquid when the primary is not liquid.
-// A nil block with true means no secondary liquid was found on that fallback.
+// SecondaryBlockFromSource reads layer one. Without an exact layer reader,
+// it assumes a primary liquid occupies a single-layer cell. Other primary
+// blocks use Liquid to look for a secondary liquid. A nil block with true
+// means the fallback found or assumed no secondary block.
 func SecondaryBlockFromSource(src interface {
 	LiquidSource
 	BlockLoaded(cube.Pos) (Block, bool)
@@ -33,7 +34,7 @@ func SecondaryBlockFromSource(src interface {
 		return nil, false
 	}
 	if _, liquid := primary.(Liquid); liquid {
-		return nil, false
+		return nil, true
 	}
 	if secondary, present := src.Liquid(pos); present {
 		return secondary, true

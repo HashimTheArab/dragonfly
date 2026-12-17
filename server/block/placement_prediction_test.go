@@ -514,6 +514,18 @@ func TestBlock_MergingSlabClearsSecondaryLiquidAfterPrimaryOnlyWrite(t *testing.
 	}
 }
 
+type exactPlacementTestSource struct{ *placementTestSource }
+
+func (s exactPlacementTestSource) SecondaryBlockLoaded(pos cube.Pos) (world.Block, bool) {
+	if s.unknown[pos] {
+		return nil, false
+	}
+	if liquid, ok := s.liquids[pos]; ok {
+		return liquid, true
+	}
+	return Air{}, true
+}
+
 type legacyBlockTransactionView struct{ world.BlockTransactionView }
 
 func TestBlock_PredictionWithLegacyLayerSource(t *testing.T) {
@@ -535,7 +547,6 @@ func TestBlock_PredictionWithLegacyLayerSource(t *testing.T) {
 	}
 
 	src.blocks[target] = Water{Depth: 7}
-	src.liquids[target] = Water{Still: true, Depth: 8}
 	opts := PlacementPlanOptions{
 		Reach: 5,
 		Faces: []cube.Face{cube.FaceUp},
@@ -544,9 +555,27 @@ func TestBlock_PredictionWithLegacyLayerSource(t *testing.T) {
 			return !writesLayerOne
 		},
 	}
-	if _, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, Cobblestone{}, Cobblestone{}, opts); ok {
-		t.Error("planned placement without knowing whether its secondary layer was reserved")
+	plan, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, Cobblestone{}, Cobblestone{}, opts)
+	if !ok {
+		t.Error("legacy single-layer source could not plan a solid replacement over water")
+	} else {
+		assertPlacementChanges(t, plan.Changes, PredictedBlockChange{Pos: target, Block: Cobblestone{}})
 	}
+
+	src.liquids[target] = Water{Still: true, Depth: 8}
+	exact := exactPlacementTestSource{src}
+	if _, ok := PlanPlacement(exact, world.DefaultBlockRegistry, pose, target, Cobblestone{}, Cobblestone{}, opts); ok {
+		t.Error("planned placement over a reserved secondary layer")
+	}
+	opts.Accept = nil
+	plan, ok = PlanPlacement(exact, world.DefaultBlockRegistry, pose, target, Cobblestone{}, Cobblestone{}, opts)
+	if !ok {
+		t.Fatal("exact layer source could not plan an unrestricted replacement")
+	}
+	assertPlacementChanges(t, plan.Changes,
+		PredictedBlockChange{Pos: target, Block: Air{}, Layer: 1},
+		PredictedBlockChange{Pos: target, Block: Cobblestone{}},
+	)
 }
 
 type cachedDryPlacementSource struct{ PlacementSource }
