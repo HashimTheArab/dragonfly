@@ -222,12 +222,7 @@ func supportAim(src PlacementSource, eye mgl64.Vec3, reach float64, blind bool, 
 		if !loaded || !canClick(support) {
 			return nil, cube.BBox{}, false
 		}
-		bounds := cube.Box(0, 0, 0, 1, 1, 1)
-		if model, ok := support.Model().(world.SelectionModel); ok {
-			if outline := model.SelectionBBox(clicked, src); len(outline) == 1 {
-				bounds = outline[0]
-			}
-		}
+		bounds := placementOutlineBounds(support, clicked, src)
 		return func(sample mgl64.Vec3) (cube.Rotation, mgl64.Vec3, bool) {
 			if !blind {
 				return placementAim(src, eye, reach, clicked, face, support, sample)
@@ -259,7 +254,7 @@ func planRotations(aimed cube.Rotation, freeYaw bool) ([5]cube.Rotation, int) {
 // clickMemo records, for each face and click sample an aimed pass predicted,
 // whether that placement read the user's facing. A free-aim pass then skips
 // clicks whose writes another facing cannot change.
-type clickMemo [6][3]clickTried
+type clickMemo [6][6]clickTried
 
 // clickTried is what an aimed pass learnt about one click.
 type clickTried uint8
@@ -288,10 +283,11 @@ func (m *clickMemo) freeAimMayDiffer(src PlacementSource, faces []cube.Face, cli
 		if clicked.OutOfBounds(src.Range()) || !placementWithinReach(eye, clicked.Vec3Centre(), reach) {
 			continue
 		}
-		if support, loaded := src.BlockLoaded(clicked); !loaded || !canClick(support) {
+		support, loaded := src.BlockLoaded(clicked)
+		if !loaded || !canClick(support) {
 			continue
 		}
-		_, samples := placementClickOffsets(face)
+		_, samples := placementClickSamples(face, placementOutlineBounds(support, clicked, src))
 		for i := range samples {
 			if m[face][i] != clickFacingFree {
 				return true
@@ -341,15 +337,8 @@ func planClick(src PlacementSource, registry world.BlockRegistry, pose Placement
 		if !ok {
 			continue
 		}
-		offsets, samples := placementClickOffsets(face)
-		min, max := bounds.Min(), bounds.Max()
-		normal := (cube.Pos{}).Side(face)
+		offsets, samples := placementClickSamples(face, bounds)
 		for i, sample := range offsets[:samples] {
-			for axis, value := range sample {
-				if normal[axis] != 0 || value < min[axis] || value > max[axis] {
-					sample[axis] = min[axis] + value*(max[axis]-min[axis])
-				}
-			}
 			tried := &memo[face][i]
 			if freeYaw && *tried == clickFacingFree {
 				// The aimed pass predicted this click, and no facing changes it.
@@ -464,6 +453,45 @@ func placementWithinReach(eye, point mgl64.Vec3, reach float64) bool {
 func placementRuntimeID(registry world.BlockRegistry, b world.Block) (uint32, bool) {
 	name, properties := b.EncodeBlock()
 	return registry.StateToRuntimeID(name, properties)
+}
+
+func placementOutlineBounds(support world.Block, pos cube.Pos, src world.BlockSource) cube.BBox {
+	if model, ok := support.Model().(world.SelectionModel); ok {
+		if outline := model.SelectionBBox(pos, src); len(outline) == 1 {
+			return outline[0]
+		}
+	}
+	return cube.Box(0, 0, 0, 1, 1, 1)
+}
+
+// placementClickSamples keeps valid block-local click heights and also tries
+// the same fractions of the outline so narrow faces can be aimed at directly.
+func placementClickSamples(face cube.Face, bounds cube.BBox) ([6]mgl64.Vec3, int) {
+	fractions, count := placementClickOffsets(face)
+	var samples [6]mgl64.Vec3
+	if bounds == cube.Box(0, 0, 0, 1, 1, 1) {
+		copy(samples[:], fractions[:count])
+		return samples, count
+	}
+	min, max := bounds.Min(), bounds.Max()
+	normal := (cube.Pos{}).Side(face)
+	n := 0
+	for _, fraction := range fractions[:count] {
+		local, scaled := fraction, fraction
+		for axis, value := range fraction {
+			scaled[axis] = min[axis] + value*(max[axis]-min[axis])
+			if normal[axis] != 0 || value < min[axis] || value > max[axis] {
+				local[axis] = scaled[axis]
+			}
+		}
+		for _, sample := range [...]mgl64.Vec3{local, scaled} {
+			if !slices.Contains(samples[:n], sample) {
+				samples[n] = sample
+				n++
+			}
+		}
+	}
+	return samples, n
 }
 
 // placementClickOffsets returns aim targets at the face centre and both vertical

@@ -399,6 +399,20 @@ func TestBlock_PlanUsePlacementEmptiesABucket(t *testing.T) {
 			}
 		}
 	})
+	t.Run("snow face through slab gap", func(t *testing.T) {
+		support := cube.Pos{0, 64, 0}
+		pose := PlacementPose{Position: mgl64.Vec3{5.31, 64.565 - 1.62, 0.5}, EyeHeight: 1.62}
+		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{
+			support:            snowState(t, 5),
+			cube.Pos{2, 64, 0}: Slab{Block: Stone{}, Top: true},
+			cube.Pos{4, 64, 0}: Slab{Block: Stone{}},
+		})
+		opts := PlacementPlanOptions{Reach: 5, Faces: []cube.Face{cube.FaceEast}}
+		plan, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, pose, support.Side(cube.FaceEast), water, bucket, opts)
+		if !ok || plan.Clicked != support || !mgl64.FloatEqualThreshold(plan.Offset.Y(), 0.375, 1e-4) {
+			t.Fatalf("bucket plan through slab gap = %+v, %v; want the outline midpoint", plan, ok)
+		}
+	})
 	if _, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, user, target, Lava{Still: true, Depth: 8}, bucket, PlacementPlanOptions{Reach: 5}); ok {
 		t.Fatal("a water bucket planned lava")
 	}
