@@ -175,25 +175,30 @@ func (v *placementView) Liquid(pos cube.Pos) (world.Liquid, bool) {
 }
 
 func (v *placementView) SecondaryBlockLoaded(pos cube.Pos) (world.Block, bool) {
-	if b, ok := PredictedBlockAt(v.changes, pos, 1); ok {
-		return b, true
-	}
-	return world.SecondaryBlockFromSource(v.src, pos)
+	return v.readSecondaryBlock(pos, false)
 }
 
 func (v *placementView) secondaryBlock(pos cube.Pos) world.Block {
-	b, loaded := v.SecondaryBlockLoaded(pos)
-	if loaded {
-		return b
+	b, _ := v.readSecondaryBlock(pos, !v.limits.reserveWrites)
+	return b
+}
+
+func (v *placementView) readSecondaryBlock(pos cube.Pos, assumeLegacyEmpty bool) (world.Block, bool) {
+	if b, ok := PredictedBlockAt(v.changes, pos, 1); ok {
+		return b, true
 	}
-	if !v.limits.reserveWrites {
+	b, loaded := world.SecondaryBlockFromSource(v.src, pos)
+	if loaded {
+		return b, true
+	}
+	if _, exact := v.src.(world.SecondaryBlockSource); assumeLegacyEmpty && !exact {
 		primary, known := v.src.BlockLoaded(pos)
 		if _, liquid := primary.(world.Liquid); known && liquid {
-			return nil
+			return nil, true
 		}
 	}
 	v.known = false
-	return nil
+	return nil, false
 }
 
 func (v *placementView) SetBlock(pos cube.Pos, b world.Block, opts *world.SetOpts) {

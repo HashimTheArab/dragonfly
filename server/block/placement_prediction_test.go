@@ -578,6 +578,35 @@ func TestBlock_PredictionWithLegacyLayerSource(t *testing.T) {
 	)
 }
 
+type unavailableSecondarySource struct{ PlacementSource }
+
+func (unavailableSecondarySource) SecondaryBlockLoaded(cube.Pos) (world.Block, bool) {
+	return nil, false
+}
+
+type readsSecondaryPlacement struct{ Cobblestone }
+
+func (readsSecondaryPlacement) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *world.Tx, _ item.User, _ *item.UseContext) bool {
+	if _, loaded := tx.SecondaryBlockLoaded(pos.Side(cube.FaceEast)); !loaded {
+		tx.SetBlock(pos.Side(face), Cobblestone{}, &world.SetOpts{DisableLiquidDisplacement: true})
+		return true
+	}
+	return false
+}
+
+func TestBlock_PredictionNeedsUnavailableExactLayers(t *testing.T) {
+	clicked := cube.Pos{0, 64, 0}
+	target := clicked.Side(cube.FaceUp)
+	world.DefaultBlockRegistry.Finalize()
+	src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{clicked: Stone{}, target: Water{Depth: 7}})
+	exact := unavailableSecondarySource{src}
+	for _, placed := range []world.Block{Cobblestone{}, readsSecondaryPlacement{}} {
+		if changes, known := PredictPlacement(exact, &PlacementPose{}, clicked, cube.FaceUp, mgl64.Vec3{.5, 1, .5}, placed); known {
+			t.Errorf("prediction for %T = %v despite unavailable exact layer data", placed, changes)
+		}
+	}
+}
+
 type cachedDryPlacementSource struct{ PlacementSource }
 
 func (cachedDryPlacementSource) Liquid(cube.Pos) (world.Liquid, bool) {
