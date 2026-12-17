@@ -34,7 +34,7 @@ func newUnknownBlock(s BlockState) unknownBlock {
 	// A custom state can share a vanilla state's hash, so the name must match too.
 	if state, ok := block.StateByHash(hash); ok && vanillaStateNamed(state, s.Name) {
 		if values, ok := block.PropertiesAt(state.Properties); ok {
-			b.light = stateLight{emission: values.LightEmission, dampening: values.LightDampening, known: true}
+			b.light = stateLight{emission: values.LightEmission, dampening: values.LightDampening, minimumDampening: values.LightDampening, known: true}
 		}
 	}
 	return b
@@ -42,9 +42,11 @@ func newUnknownBlock(s BlockState) unknownBlock {
 
 // stateLight is the light one state gives off and filters.
 type stateLight struct {
-	emission, dampening uint8
+	emission, dampening, minimumDampening uint8
 	// known is false for a state the shared data lacks.
 	known bool
+	// uncertain marks an upper bound from custom permutations that could not be resolved.
+	uncertain bool
 }
 
 // vanillaBlockProperties keeps the first state's friction and the lowest light

@@ -1,6 +1,6 @@
 module github.com/df-mc/dragonfly
 
-go 1.26.1
+go 1.26.4
 
 replace github.com/sandertv/gophertunnel => github.com/hashimthearab/gophertunnel v1.25.3-0.20261213200717-f71f4f736537
 
@@ -18,6 +18,7 @@ require (
 	github.com/pion/webrtc/v5 v5.0.0-rc.5
 	github.com/sandertv/gophertunnel v1.62.0
 	github.com/segmentio/fasthash v1.0.3
+	github.com/stirante/molang-go v0.0.0-20261103083620-b3d713bb11f7
 	golang.org/x/exp v0.0.0-20260611194520-c48552f49976
 	golang.org/x/mod v0.37.0
 	golang.org/x/text v0.38.0
