@@ -547,14 +547,7 @@ func TestBlock_PredictionWithLegacyLayerSource(t *testing.T) {
 	}
 
 	src.blocks[target] = Water{Depth: 7}
-	opts := PlacementPlanOptions{
-		Reach: 5,
-		Faces: []cube.Face{cube.FaceUp},
-		Accept: func(changes []PredictedBlockChange) bool {
-			_, writesLayerOne := PredictedBlockAt(changes, target, 1)
-			return !writesLayerOne
-		},
-	}
+	opts := PlacementPlanOptions{Reach: 5, Faces: []cube.Face{cube.FaceUp}}
 	plan, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, Cobblestone{}, Cobblestone{}, opts)
 	if !ok {
 		t.Error("legacy single-layer source could not plan a solid replacement over water")
@@ -563,6 +556,13 @@ func TestBlock_PredictionWithLegacyLayerSource(t *testing.T) {
 	}
 
 	src.liquids[target] = Water{Still: true, Depth: 8}
+	opts.Accept = func(changes []PredictedBlockChange) bool {
+		_, writesLayerOne := PredictedBlockAt(changes, target, 1)
+		return !writesLayerOne
+	}
+	if _, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, Cobblestone{}, Cobblestone{}, opts); ok {
+		t.Error("legacy plan accepted a write with hidden secondary water")
+	}
 	exact := exactPlacementTestSource{src}
 	if _, ok := PlanPlacement(exact, world.DefaultBlockRegistry, pose, target, Cobblestone{}, Cobblestone{}, opts); ok {
 		t.Error("planned placement over a reserved secondary layer")

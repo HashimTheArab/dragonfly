@@ -37,7 +37,8 @@ type PlacementPlanOptions struct {
 	// each quarter-turn of the aimed yaw.
 	RequireYawInvariant bool
 	// Accept admits otherwise valid writes against caller-owned reservations.
-	// It must not change the source or mutate the supplied changes.
+	// It must not change the source or mutate the supplied changes. If a primary
+	// liquid obscures layer one, the source must supply an exact layer read.
 	Accept func([]PredictedBlockChange) bool
 	// FreeAim lets a plan, when no aimed click works, click any face of a
 	// loaded support within reach, such as the top of a wall above the eye or
@@ -341,7 +342,7 @@ func planClick(src PlacementSource, registry world.BlockRegistry, pose Placement
 		return PlacementPlan{}, false
 	}
 	eye := pose.Position.Add(mgl64.Vec3{0, pose.EyeHeight, 0})
-	limits := placementLimits{reach: opts.Reach, actors: opts.Actors}
+	limits := placementLimits{reach: opts.Reach, actors: opts.Actors, reserveWrites: opts.Accept != nil}
 	match := placementMatch{src: src, registry: registry, target: target, required: required, expected: opts.Expected, targetLayer: layer}
 	for _, face := range faces {
 		if face < cube.FaceDown || face > cube.FaceEast {

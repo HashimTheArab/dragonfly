@@ -75,8 +75,9 @@ func PredictPlacement(src PlacementSource, pose *PlacementPose, clickedPos cube.
 type placementLimits struct {
 	// reach is the largest eye distance to each placed cell's centre. Zero
 	// disables the check.
-	reach  float64
-	actors []world.PlacementActor
+	reach         float64
+	actors        []world.PlacementActor
+	reserveWrites bool
 }
 
 // predictPlacementWithLimits predicts placement and refuses the whole placement
@@ -168,7 +169,7 @@ func (v *placementView) Liquid(pos cube.Pos) (world.Liquid, bool) {
 	if liquid, ok := v.Block(pos).(world.Liquid); ok {
 		return liquid, true
 	}
-	b, _ := v.SecondaryBlockLoaded(pos)
+	b := v.secondaryBlock(pos)
 	liquid, ok := b.(world.Liquid)
 	return liquid, ok
 }
@@ -177,11 +178,22 @@ func (v *placementView) SecondaryBlockLoaded(pos cube.Pos) (world.Block, bool) {
 	if b, ok := PredictedBlockAt(v.changes, pos, 1); ok {
 		return b, true
 	}
-	b, loaded := world.SecondaryBlockFromSource(v.src, pos)
-	if !loaded {
-		v.known = false
+	return world.SecondaryBlockFromSource(v.src, pos)
+}
+
+func (v *placementView) secondaryBlock(pos cube.Pos) world.Block {
+	b, loaded := v.SecondaryBlockLoaded(pos)
+	if loaded {
+		return b
 	}
-	return b, loaded
+	if !v.limits.reserveWrites {
+		primary, known := v.src.BlockLoaded(pos)
+		if _, liquid := primary.(world.Liquid); known && liquid {
+			return nil
+		}
+	}
+	v.known = false
+	return nil
 }
 
 func (v *placementView) SetBlock(pos cube.Pos, b world.Block, opts *world.SetOpts) {
@@ -203,7 +215,7 @@ func (v *placementView) SetBlock(pos cube.Pos, b world.Block, opts *world.SetOpt
 			return
 		}
 	}
-	oldSecondary, _ := v.SecondaryBlockLoaded(pos)
+	oldSecondary := v.secondaryBlock(pos)
 	if _, air := oldSecondary.(Air); air {
 		oldSecondary = nil
 	}
@@ -225,7 +237,7 @@ func (v *placementView) SetLiquid(pos cube.Pos, liquid world.Liquid) {
 	}
 	primary := v.Block(pos)
 	if liquid == nil {
-		secondary, _ := v.SecondaryBlockLoaded(pos)
+		secondary := v.secondaryBlock(pos)
 		if _, primaryLiquid := primary.(world.Liquid); primaryLiquid {
 			v.setPrimaryBlock(pos, Air{})
 		}
@@ -242,7 +254,7 @@ func (v *placementView) SetLiquid(pos cube.Pos, liquid world.Liquid) {
 	_, primaryIsAir := primary.(Air)
 	_, primaryIsLiquid := primary.(world.Liquid)
 	if primaryIsAir || primaryIsLiquid {
-		secondary, _ := v.SecondaryBlockLoaded(pos)
+		secondary := v.secondaryBlock(pos)
 		if _, wet := secondary.(world.Liquid); wet {
 			v.setSecondaryLiquid(pos, nil)
 		}
