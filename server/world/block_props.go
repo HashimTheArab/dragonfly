@@ -10,6 +10,21 @@ type unknownBlockProperties struct {
 
 var unknownBlockProps = vanillaBlockProperties()
 
+// replaceableUnknownBlocks names the vanilla blocks without an implementation
+// that any other block placed in their cell replaces.
+var replaceableUnknownBlocks = map[string]bool{
+	"minecraft:bubble_column":   true,
+	"minecraft:bush":            true,
+	"minecraft:crimson_roots":   true,
+	"minecraft:glow_lichen":     true,
+	"minecraft:leaf_litter":     true,
+	"minecraft:resin_clump":     true,
+	"minecraft:seagrass":        true,
+	"minecraft:short_dry_grass": true,
+	"minecraft:tall_dry_grass":  true,
+	"minecraft:warped_roots":    true,
+}
+
 // newUnknownBlock returns the block for state s without an implementation.
 // It carries the light values of s itself, since a block such as a copper
 // bulb or a lava cauldron gives off light in some states only.

@@ -246,6 +246,14 @@ func TestBlock_PredictPlacementCanonicalBehaviour(t *testing.T) {
 		}
 	})
 
+	t.Run("unknown block replaces clicked unknown block", func(t *testing.T) {
+		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{clicked: paletteBlock(t, "minecraft:leaf_litter")})
+		changes := predictPlacement(t, src, user, clicked, cube.FaceUp, mgl64.Vec3{}, paletteBlock(t, "minecraft:cartography_table"))
+		if len(changes) != 1 || changes[0].Pos != clicked {
+			t.Fatalf("changes = %#v, want the leaf litter at %v replaced", changes, clicked)
+		}
+	})
+
 	t.Run("plain block needs a replaceable target", func(t *testing.T) {
 		placePos := clicked.Side(cube.FaceUp)
 		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{

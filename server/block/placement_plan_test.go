@@ -337,13 +337,36 @@ func TestBlock_PlanUsePlacementEmptiesABucket(t *testing.T) {
 	src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{target.Side(cube.FaceDown): Stone{}})
 	water := Water{Still: true, Depth: 8}
 	bucket := item.Bucket{Content: item.LiquidBucketContent(water)}
-	plan, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, user, target, water, bucket, PlacementPlanOptions{Reach: 5})
-	if !ok || plan.Clicked != target.Side(cube.FaceDown) {
-		t.Fatalf("bucket plan = %+v, %v; want a click on the block below", plan, ok)
-	}
-	// The server's bucket leaves a flowing source, which the world settles.
-	if len(plan.Changes) != 1 || plan.Changes[0].Pos != target || !world.MatchesBuiltState(world.DefaultBlockRegistry, src, target, water, plan.Changes[0].Block) {
-		t.Fatalf("bucket writes %+v, want water at the target", plan.Changes)
+	for _, test := range []struct {
+		name    string
+		support world.Block
+		pose    PlacementPose
+		freeAim bool
+	}{
+		{name: "stone", support: Stone{}, pose: user},
+		{name: "thin snow", support: snowState(t, 0), pose: user},
+		{name: "clicked block accepts only still water", support: placementTestStillWaterReplaceable{}, pose: user},
+		{name: "thin snow from below", support: snowState(t, 0), pose: PlacementPose{Position: mgl64.Vec3{0.5, 61, 2.5}, EyeHeight: 1.62}, freeAim: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			support := target.Side(cube.FaceDown)
+			src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{support: test.support})
+			opts := PlacementPlanOptions{Reach: 5, Faces: []cube.Face{cube.FaceUp}}
+			if test.freeAim {
+				if _, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, test.pose, target, water, bucket, opts); ok {
+					t.Fatal("aimed plan reached the top face from below")
+				}
+				opts.FreeAim = true
+			}
+			plan, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, test.pose, target, water, bucket, opts)
+			if !ok || plan.Clicked != support || plan.Face != cube.FaceUp {
+				t.Fatalf("bucket plan = %+v, %v; want a click on the block below", plan, ok)
+			}
+			if len(plan.Changes) != 1 || plan.Changes[0].Pos != target || plan.Changes[0].Layer != 0 ||
+				!world.MatchesBuiltState(world.DefaultBlockRegistry, src, target, water, plan.Changes[0].Block) {
+				t.Fatalf("bucket writes %+v, want water at the target", plan.Changes)
+			}
+		})
 	}
 	if _, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, user, target, Lava{Still: true, Depth: 8}, bucket, PlacementPlanOptions{Reach: 5}); ok {
 		t.Fatal("a water bucket planned lava")
@@ -352,6 +375,13 @@ func TestBlock_PlanUsePlacementEmptiesABucket(t *testing.T) {
 	if _, ok := PlanUsePlacement(nether, world.DefaultBlockRegistry, user, target, water, bucket, PlacementPlanOptions{Reach: 5}); ok {
 		t.Fatal("planned water in the Nether, where it evaporates")
 	}
+}
+
+type placementTestStillWaterReplaceable struct{ Stone }
+
+func (placementTestStillWaterReplaceable) ReplaceableBy(material world.Block) bool {
+	water, ok := material.(Water)
+	return ok && water.Still
 }
 
 func TestBlock_PlanScaffoldStartsASidewaysRow(t *testing.T) {

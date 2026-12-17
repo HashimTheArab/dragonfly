@@ -26,11 +26,15 @@ func NormaliseLayerBlock(b world.Block, layer uint8) (world.Block, bool) {
 // It excludes air, activatable blocks and replaceable blocks whose interaction
 // would instead place in the clicked cell.
 func CanClickToPlace(b world.Block) bool {
+	return canClickToUse(b) && !world.CanReplace(b, Stone{})
+}
+
+func canClickToUse(b world.Block) bool {
 	if b == nil {
 		return false
 	}
 	switch b.(type) {
-	case Air, Activatable, Replaceable:
+	case Air, Activatable:
 		return false
 	default:
 		return true

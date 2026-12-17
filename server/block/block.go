@@ -217,7 +217,8 @@ func replaceableWith(tx *world.Tx, pos cube.Pos, with world.Block) bool {
 		return false
 	}
 	b := tx.Block(pos)
-	if !world.CanReplace(b, with) || b == with {
+	// Unknown blocks cannot be compared with ==, and CanReplace already refuses the same one.
+	if !world.CanReplace(b, with) || !world.IsUnknownBlock(b) && b == with {
 		return false
 	}
 	if liquid, ok := tx.Liquid(pos); ok {

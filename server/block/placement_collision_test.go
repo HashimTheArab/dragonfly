@@ -1,6 +1,8 @@
 package block
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/df-mc/dragonfly/server/block/cube"
@@ -61,11 +63,70 @@ func TestCanReplace_UsesBlockRule(t *testing.T) {
 		{name: "solid", current: Stone{}, with: Stone{}},
 		{name: "missing current", with: Stone{}},
 		{name: "missing material", current: Air{}},
+		{name: "leaf litter", current: paletteBlock(t, "minecraft:leaf_litter"), with: Stone{}, want: true},
+		{name: "leaf litter by water", current: paletteBlock(t, "minecraft:leaf_litter"), with: Water{Depth: 8}},
+		{name: "partial snow by water", current: snowState(t, 0), with: Water{Depth: 8}},
+		{name: "leaf litter by itself", current: paletteBlock(t, "minecraft:leaf_litter"), with: paletteBlock(t, "minecraft:leaf_litter")},
+		{name: "leaf litter by another unknown block", current: paletteBlock(t, "minecraft:leaf_litter"), with: paletteBlock(t, "minecraft:trapped_chest"), want: true},
+		{name: "one snow layer", current: snowState(t, 0), with: Stone{}, want: true},
+		{name: "seven snow layers", current: snowState(t, 6), with: Stone{}, want: true},
+		{name: "full snow stack", current: snowState(t, 7), with: Stone{}},
+		{name: "snow by more snow", current: snowState(t, 0), with: snowState(t, 1)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := world.CanReplace(test.current, test.with); got != test.want {
 				t.Fatalf("can replace = %v, want %v", got, test.want)
 			}
 		})
+	}
+}
+
+// paletteBlock returns the first registered state of the block named.
+func paletteBlock(t *testing.T, name string) world.Block {
+	t.Helper()
+	world.DefaultBlockRegistry.Finalize()
+	for _, b := range world.DefaultBlockRegistry.Blocks() {
+		if got, _ := b.EncodeBlock(); got == name {
+			return b
+		}
+	}
+	t.Fatalf("missing block %s", name)
+	return nil
+}
+
+func snowState(t *testing.T, height int) world.Block {
+	t.Helper()
+	world.DefaultBlockRegistry.Finalize()
+	b, ok := world.BlockByName(SnowLayer{Height: height}.EncodeBlock())
+	if !ok {
+		t.Fatalf("missing snow state %d", height)
+	}
+	return b
+}
+
+// TestCanReplace_UnknownBlocks fails when a listed block leaves the palette or
+// gains an implementation, which must then carry the rule itself.
+func TestCanReplace_UnknownBlocks(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	replaceable := map[string]bool{}
+	for _, b := range world.DefaultBlockRegistry.Blocks() {
+		if world.IsUnknownBlock(b) && world.CanReplace(b, Stone{}) {
+			if CanClickToPlace(b) {
+				t.Errorf("a click on %v places in its own cell", b)
+			}
+			name, _ := b.EncodeBlock()
+			replaceable[name] = true
+		}
+	}
+	want := []string{
+		"minecraft:bubble_column", "minecraft:bush", "minecraft:crimson_roots", "minecraft:glow_lichen",
+		"minecraft:leaf_litter", "minecraft:resin_clump", "minecraft:seagrass", "minecraft:short_dry_grass",
+		"minecraft:snow_layer", "minecraft:tall_dry_grass", "minecraft:warped_roots",
+	}
+	if got := slices.Sorted(maps.Keys(replaceable)); !slices.Equal(got, want) {
+		t.Fatalf("replaceable unknown blocks = %v, want %v", got, want)
+	}
+	if !CanClickToPlace(paletteBlock(t, "minecraft:cartography_table")) {
+		t.Fatal("a solid unknown block must support a placement")
 	}
 }
