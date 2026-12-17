@@ -184,15 +184,23 @@ func (v *placementView) secondaryBlock(pos cube.Pos) world.Block {
 }
 
 func (v *placementView) readSecondaryBlock(pos cube.Pos, assumeLegacyEmpty bool) (world.Block, bool) {
-	if b, ok := PredictedBlockAt(v.changes, pos, 1); ok {
-		return b, true
+	src := PlacementSource(v)
+	for {
+		staged, ok := src.(*placementView)
+		if !ok {
+			break
+		}
+		if b, written := PredictedBlockAt(staged.changes, pos, 1); written {
+			return b, true
+		}
+		src = staged.src
 	}
-	b, loaded := world.SecondaryBlockFromSource(v.src, pos)
+	b, loaded := world.SecondaryBlockFromSource(src, pos)
 	if loaded {
 		return b, true
 	}
-	if _, exact := v.src.(world.SecondaryBlockSource); assumeLegacyEmpty && !exact {
-		primary, known := v.src.BlockLoaded(pos)
+	if _, exact := src.(world.SecondaryBlockSource); assumeLegacyEmpty && !exact {
+		primary, known := src.BlockLoaded(pos)
 		if _, liquid := primary.(world.Liquid); known && liquid {
 			return nil, true
 		}

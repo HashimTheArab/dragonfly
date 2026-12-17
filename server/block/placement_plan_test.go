@@ -566,6 +566,14 @@ func TestBlock_PlanScaffoldStartsASidewaysRow(t *testing.T) {
 	if !ok || cell.X() != 0 || cell.Y() != 65 || plan.Changes[0].Pos != cell {
 		t.Fatalf("scaffold = %v, %+v, %v; want one along the log's axis", cell, plan, ok)
 	}
+	t.Run("legacy target contains flowing water", func(t *testing.T) {
+		src.blocks[target] = Water{Depth: 7}
+		defer delete(src.blocks, target)
+		cell, _, ok := PlanScaffold(src, world.DefaultBlockRegistry, user, target, log, Log{Wood: OakWood()}, Dirt{}, nil, opts)
+		if !ok || cell.X() != 0 || cell.Y() != 65 {
+			t.Fatalf("scaffold = %v, %v; want one along the submerged log's axis", cell, ok)
+		}
+	})
 	if _, _, ok := PlanScaffold(src, world.DefaultBlockRegistry, user, target, log, Log{Wood: OakWood()}, Dirt{}, func(cube.Pos) bool { return false }, opts); ok {
 		t.Fatal("placed a scaffold where none is allowed")
 	}
