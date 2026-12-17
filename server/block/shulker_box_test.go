@@ -128,3 +128,43 @@ func TestShulkerBox_ActivateLidClearance(t *testing.T) {
 		})
 	}
 }
+
+func TestShulkerBox_CanOpenAtKeepsSharedModelBoxes(t *testing.T) {
+	pos := cube.Pos{3, 64, 3}
+	shared := sharedModel{cube.Box(0, 0, 0, 1, 1, 1)}
+	source := sharedModelSource{at: pos.Side(cube.FaceUp), b: sharedModelBlock{model: shared}}
+	for range 2 {
+		if (ShulkerBox{Facing: cube.FaceUp}).CanOpenAt(pos, source) {
+			t.Fatal("shulker box opened into a solid block")
+		}
+	}
+	if want := cube.Box(0, 0, 0, 1, 1, 1); shared[0] != want {
+		t.Fatalf("model box = %v, want %v", shared[0], want)
+	}
+}
+
+// sharedModel is a world.BlockModel that returns the same slice every time.
+type sharedModel []cube.BBox
+
+func (m sharedModel) BBox(cube.Pos, world.BlockSource) []cube.BBox        { return m }
+func (sharedModel) FaceSolid(cube.Pos, cube.Face, world.BlockSource) bool { return true }
+
+type sharedModelBlock struct {
+	Stone
+	model sharedModel
+}
+
+func (b sharedModelBlock) Model() world.BlockModel { return b.model }
+
+// sharedModelSource is a world.BlockSource holding a single block.
+type sharedModelSource struct {
+	at cube.Pos
+	b  world.Block
+}
+
+func (s sharedModelSource) Block(pos cube.Pos) world.Block {
+	if pos == s.at {
+		return s.b
+	}
+	return Air{}
+}

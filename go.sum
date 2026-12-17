@@ -41,6 +41,8 @@ github.com/hashimthearab/go-xsapi/v2 v2.0.0-20260629063438-188b35931d3e h1:dayVy
 github.com/hashimthearab/go-xsapi/v2 v2.0.0-20260629063438-188b35931d3e/go.mod h1:Gi/zQG2DFMJOMt4DIjuBuINTnU4YnZINe+RyFyza8oo=
 github.com/hashimthearab/gophertunnel v1.25.3-0.20261213200717-f71f4f736537 h1:mTrdct1zNUDd+X2E5t6QG/s07Zhx7BUlMS7tsPaN9O8=
 github.com/hashimthearab/gophertunnel v1.25.3-0.20261213200717-f71f4f736537/go.mod h1:8QBpg49F4Z29sJzr7pMSYrFUkVYYsh+TOzOVcDY05mU=
+github.com/hashimthearab/gophertunnel v1.25.3-0.20261216191502-31e6522757ec h1:F/cx+kFOw2Tx4vNHn80DsYr007n8OV8LvJD4yX1QBn4=
+github.com/hashimthearab/gophertunnel v1.25.3-0.20261216191502-31e6522757ec/go.mod h1:LkkvrQpCVjpX6zrZV1jyVbcGyQnxobKjyyY7J6iPGME=
 github.com/hpcloud/tail v1.0.0/go.mod h1:ab1qPbhIpdTxEkNHXyeSf5vhxWSCs/tWer42PpOxQnU=
 github.com/klauspost/compress v1.13.6/go.mod h1:/3/Vjq9QcHkK5uEr5lBEmyoZ1iFhe47etQ6QUkpK6sk=
 github.com/klauspost/compress v1.20.5 h1:rJj5VjH4xQxbnLphg6eqUcDxRFCw1jpMdDY9qXlrwSs=
