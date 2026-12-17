@@ -210,29 +210,25 @@ func PlanItemUse(src PlacementSource, registry world.BlockRegistry, pose Placeme
 }
 
 // clickAim admits a face of clicked and returns how to aim at sample points
-// on it: the facing that reaches each point and the click offset it produces.
-type clickAim func(clicked cube.Pos, face cube.Face) (func(sample mgl64.Vec3) (cube.Rotation, mgl64.Vec3, bool), bool)
+// on it and the bounds for those samples.
+type clickAim func(clicked cube.Pos, face cube.Face) (func(sample mgl64.Vec3) (cube.Rotation, mgl64.Vec3, bool), cube.BBox, bool)
 
 // supportAim aims at the model of a loaded block a click may place against.
 // A blind aim turns straight to the sample point without requiring the look to
 // reach it first through the terrain.
 func supportAim(src PlacementSource, eye mgl64.Vec3, reach float64, blind bool, canClick func(world.Block) bool) clickAim {
-	return func(clicked cube.Pos, face cube.Face) (func(mgl64.Vec3) (cube.Rotation, mgl64.Vec3, bool), bool) {
+	return func(clicked cube.Pos, face cube.Face) (func(mgl64.Vec3) (cube.Rotation, mgl64.Vec3, bool), cube.BBox, bool) {
 		support, loaded := src.BlockLoaded(clicked)
 		if !loaded || !canClick(support) {
-			return nil, false
+			return nil, cube.BBox{}, false
 		}
-		var outline []cube.BBox
+		bounds := cube.Box(0, 0, 0, 1, 1, 1)
 		if model, ok := support.Model().(world.SelectionModel); ok {
-			outline = model.SelectionBBox(clicked, src)
+			if outline := model.SelectionBBox(clicked, src); len(outline) == 1 {
+				bounds = outline[0]
+			}
 		}
 		return func(sample mgl64.Vec3) (cube.Rotation, mgl64.Vec3, bool) {
-			if len(outline) == 1 {
-				min, max := outline[0].Min(), outline[0].Max()
-				for axis := range sample {
-					sample[axis] = min[axis] + sample[axis]*(max[axis]-min[axis])
-				}
-			}
 			if !blind {
 				return placementAim(src, eye, reach, clicked, face, support, sample)
 			}
@@ -246,7 +242,7 @@ func supportAim(src PlacementSource, eye mgl64.Vec3, reach float64, blind bool, 
 				float64(float32(mgl64.RadToDeg(-math.Atan2(d[1], math.Hypot(d[0], d[2]))))),
 			}
 			return rotation, placementWireOffset(sample), true
-		}, true
+		}, bounds, true
 	}
 }
 
@@ -341,12 +337,16 @@ func planClick(src PlacementSource, registry world.BlockRegistry, pose Placement
 		if !placementWithinReach(eye, clicked.Vec3Centre(), opts.Reach) {
 			continue
 		}
-		aimAt, ok := aim(clicked, face)
+		aimAt, bounds, ok := aim(clicked, face)
 		if !ok {
 			continue
 		}
 		offsets, samples := placementClickOffsets(face)
+		min, max := bounds.Min(), bounds.Max()
 		for i, sample := range offsets[:samples] {
+			for axis := range sample {
+				sample[axis] = min[axis] + sample[axis]*(max[axis]-min[axis])
+			}
 			tried := &memo[face][i]
 			if freeYaw && *tried == clickFacingFree {
 				// The aimed pass predicted this click, and no facing changes it.
@@ -417,7 +417,7 @@ func placementAim(src PlacementSource, eye mgl64.Vec3, reach float64, clicked cu
 		return cube.Rotation{}, mgl64.Vec3{}, false
 	}
 	view := &placementVisibilitySource{PlacementSource: src, known: true}
-	hit, ok := trace.BlockIntercept(clicked, view, support, eye, end)
+	hit, ok := trace.BlockSelectionIntercept(clicked, view, support, eye, end)
 	if !ok || !view.known || hit.Face() != face {
 		return cube.Rotation{}, mgl64.Vec3{}, false
 	}
@@ -496,7 +496,7 @@ func (s *placementVisibilitySource) Block(pos cube.Pos) world.Block {
 // placementVisible requires model visibility and known terrain along the trace.
 func placementVisible(src PlacementSource, eye, hit mgl64.Vec3, clicked cube.Pos) bool {
 	view := &placementVisibilitySource{PlacementSource: src, known: true}
-	return trace.BlockVisibility(view, src.Range(), eye, hit, clicked) == trace.VisibilityClear && view.known
+	return trace.BlockSelectionVisibility(view, src.Range(), eye, hit, clicked) == trace.VisibilityClear && view.known
 }
 
 // placementMatch validates predicted writes against one PlanPlacement request.

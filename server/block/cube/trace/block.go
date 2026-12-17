@@ -37,18 +37,21 @@ func (r BlockResult) BlockPosition() cube.Pos {
 	return r.blockPos
 }
 
-// BlockIntercept performs a ray trace and calculates the point on the block's selection outline nearest to the start position
-// that the ray collided with.
-// BlockIntercept returns a BlockResult with the block collided with and with the colliding vector closest to the start position,
-// if no colliding point was found, a zero BlockResult is returned and ok is false.
-func BlockIntercept(pos cube.Pos, src world.BlockSource, b world.Block, start, end mgl64.Vec3) (result BlockResult, ok bool) {
+// BlockIntercept returns the nearest intersection with a block's collision geometry.
+func BlockIntercept(pos cube.Pos, src world.BlockSource, b world.Block, start, end mgl64.Vec3) (BlockResult, bool) {
+	return interceptBoxes(b.Model().BBox(pos, src), pos, start, end)
+}
+
+// BlockSelectionIntercept returns the nearest intersection with a block's targeting outline.
+func BlockSelectionIntercept(pos cube.Pos, src world.BlockSource, b world.Block, start, end mgl64.Vec3) (BlockResult, bool) {
 	m := b.Model()
-	var bbs []cube.BBox
 	if outline, ok := m.(world.SelectionModel); ok {
-		bbs = outline.SelectionBBox(pos, src)
-	} else {
-		bbs = m.BBox(pos, src)
+		return interceptBoxes(outline.SelectionBBox(pos, src), pos, start, end)
 	}
+	return interceptBoxes(m.BBox(pos, src), pos, start, end)
+}
+
+func interceptBoxes(bbs []cube.BBox, pos cube.Pos, start, end mgl64.Vec3) (result BlockResult, ok bool) {
 	if len(bbs) == 0 {
 		return
 	}

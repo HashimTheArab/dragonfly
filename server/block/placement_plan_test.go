@@ -310,6 +310,41 @@ func TestBlock_PlanPlacementFreeAim(t *testing.T) {
 	}
 }
 
+func TestBlock_PlanPlacementTriesExactSampleOnOutline(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	support := cube.Pos{0, 64, 0}
+	target := support.Side(cube.FaceEast)
+	pose := PlacementPose{Position: mgl64.Vec3{1.15, 59.55 - 1.62, 0.5}, EyeHeight: 1.62}
+	src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{
+		support: placementTestOutlineBlock{box: cube.Box(0, 0.375, 0, 1, 0.875, 1)},
+	})
+	slab := Slab{Block: Planks{Wood: OakWood()}}
+	opts := PlacementPlanOptions{Reach: 5, Faces: []cube.Face{cube.FaceEast}}
+	plan, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, slab, slab, opts)
+	if !ok || plan.Offset.Y() != 0.5 {
+		t.Fatalf("bottom slab plan = %+v, %v; want exact click at half height", plan, ok)
+	}
+}
+
+type placementTestOutlineBlock struct {
+	Stone
+	box cube.BBox
+}
+
+func (b placementTestOutlineBlock) Model() world.BlockModel { return b }
+
+func (b placementTestOutlineBlock) BBox(cube.Pos, world.BlockSource) []cube.BBox {
+	return []cube.BBox{b.box}
+}
+
+func (b placementTestOutlineBlock) SelectionBBox(cube.Pos, world.BlockSource) []cube.BBox {
+	return []cube.BBox{b.box}
+}
+
+func (placementTestOutlineBlock) FaceSolid(cube.Pos, cube.Face, world.BlockSource) bool {
+	return true
+}
+
 func TestBlock_PlanUsePlacementEmptiesABucket(t *testing.T) {
 	world.DefaultBlockRegistry.Finalize()
 	target := cube.Pos{0, 64, 0}
