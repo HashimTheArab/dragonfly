@@ -148,10 +148,12 @@ func scaffoldFalls(src PlacementSource, cell cube.Pos, scaffold world.Block) (fa
 // had towards removed, as long as the result still matches. A block whose
 // update cannot be predicted does not count as standing.
 func standsWithout(src PlacementSource, registry world.BlockRegistry, changes []PredictedBlockChange, target cube.Pos, required world.Block, removed cube.Pos, assumeLegacySingleLayer bool) (stands bool) {
-	view := &placementView{
-		src: src, changes: append(changes, PredictedBlockChange{Pos: removed, Block: Air{}}), known: true,
-		limits: placementLimits{assumeLegacySingleLayer: assumeLegacySingleLayer},
+	view := &placementView{src: src, changes: changes, known: true}
+	view.SetBlock(removed, Air{}, nil)
+	if !view.known {
+		return false
 	}
+	view.limits.assumeLegacySingleLayer = assumeLegacySingleLayer
 	ticker, ok := view.Block(target).(world.NeighbourUpdateTicker)
 	if !ok {
 		return view.known

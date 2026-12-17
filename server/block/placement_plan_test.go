@@ -613,6 +613,31 @@ func TestBlock_PlanScaffoldStartsASidewaysRow(t *testing.T) {
 	}
 }
 
+func TestBlock_PlanScaffoldRejectsUnknownLiquidOnRemoval(t *testing.T) {
+	registry := world.DefaultBlockRegistry
+	registry.Finalize()
+	target := cube.Pos{0, 65, 0}
+	above := target.Side(cube.FaceUp)
+	src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{above.Side(cube.FaceEast): Stone{}})
+	pose := PlacementPose{Position: mgl64.Vec3{.5, 65, 2.5}, EyeHeight: 1.62}
+	campfire := Campfire{Facing: cube.North, Type: NormalFire()}
+	opts := PlacementPlanOptions{Reach: 5, FreeAim: true, Faces: []cube.Face{cube.FaceDown}}
+	fence := WoodFence{Wood: OakWood()}
+	allowed := func(cell cube.Pos) bool { return cell == above }
+
+	if _, _, ok := PlanScaffold(src, registry, pose, target, campfire, campfire, fence, allowed, opts); !ok {
+		t.Fatal("no campfire plan with a dry scaffold")
+	}
+	src.blocks[above] = Water{Depth: 7}
+	src.liquids[above] = Water{Depth: 8, Still: true}
+	if _, _, ok := PlanScaffold(src, registry, pose, target, campfire, campfire, fence, allowed, opts); ok {
+		t.Error("planned a campfire below a scaffold with an unknown liquid release")
+	}
+	if _, _, ok := PlanScaffold(exactPlacementTestSource{src}, registry, pose, target, campfire, campfire, fence, allowed, opts); ok {
+		t.Error("planned a campfire that the released water would extinguish")
+	}
+}
+
 func TestBlock_PlanPlacementActorRules(t *testing.T) {
 	world.DefaultBlockRegistry.Finalize()
 	target := cube.Pos{0, 64, 0}
