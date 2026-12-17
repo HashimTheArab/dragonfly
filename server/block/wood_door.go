@@ -109,12 +109,17 @@ func (d WoodDoor) toggled() WoodDoor {
 	return d
 }
 
+// OtherHalf returns the position paired with this door half.
+func (d WoodDoor) OtherHalf(pos cube.Pos) cube.Pos {
+	return pos.Side(cube.Face(boolByte(!d.Top)))
+}
+
 // Activate ...
 func (d WoodDoor) Activate(pos cube.Pos, _ cube.Face, tx *world.Tx, _ item.User, _ *item.UseContext) bool {
 	d = d.toggled()
 	tx.SetBlock(pos, d, nil)
 
-	otherPos := pos.Side(cube.Face(boolByte(!d.Top)))
+	otherPos := d.OtherHalf(pos)
 	other := tx.Block(otherPos)
 	if door, ok := other.(WoodDoor); ok {
 		door.Open = d.Open
