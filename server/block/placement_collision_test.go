@@ -106,6 +106,30 @@ func snowState(t *testing.T, height int) world.Block {
 	return b
 }
 
+func TestPlacementModel_DoesNotModifyBlockModelBoxes(t *testing.T) {
+	localBox := cube.Box(0, 0, 0, 1, 0.5, 1)
+	block := placementTestCachedModel{boxes: &[1]cube.BBox{localBox}}
+	first, second := cube.Pos{1, 64, 1}, cube.Pos{3, 64, 3}
+	a := world.NewPlacementModel(nil, first, block)
+	b := world.NewPlacementModel(nil, second, block)
+	if block.boxes[0] != localBox || a[0] != localBox.Translate(first.Vec3()) || b[0] != localBox.Translate(second.Vec3()) {
+		t.Fatalf("local boxes = %v, first placement = %v, second placement = %v", block.boxes, a, b)
+	}
+}
+
+type placementTestCachedModel struct {
+	Stone
+	boxes *[1]cube.BBox
+}
+
+func (b placementTestCachedModel) Model() world.BlockModel { return b }
+
+func (b placementTestCachedModel) BBox(cube.Pos, world.BlockSource) []cube.BBox { return b.boxes[:] }
+
+func (placementTestCachedModel) FaceSolid(cube.Pos, cube.Face, world.BlockSource) bool {
+	return false
+}
+
 func TestSnowLayer_CollisionAndSelection(t *testing.T) {
 	world.DefaultBlockRegistry.Finalize()
 	pos := cube.Pos{}
@@ -128,6 +152,9 @@ func TestSnowLayer_CollisionAndSelection(t *testing.T) {
 			t.Fatalf("snow %+v has no selection outline", layer)
 		}
 		want := cube.Box(0, 0, 0, 1, float64(layer.Height+1)/8, 1)
+		if layer.Covered {
+			want = cube.Box(0, 0, 0, 1, 1, 1)
+		}
 		if got := outline.SelectionBox(); got != want {
 			t.Errorf("snow %+v outline = %v, want %v", layer, got, want)
 		}

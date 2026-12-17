@@ -27,23 +27,26 @@ func (s SnowLayer) PlacementItemCount() int { return s.Height + 1 }
 func (s SnowLayer) ReplaceableBy(world.Block) bool { return s.Height < 7 }
 
 // Model returns the geometry for this layer count.
-func (s SnowLayer) Model() world.BlockModel { return snowLayerModel(s.Height) }
+func (s SnowLayer) Model() world.BlockModel { return snowLayerModel(s) }
 
-type snowLayerModel int
+type snowLayerModel SnowLayer
 
-func (height snowLayerModel) BBox(cube.Pos, world.BlockSource) []cube.BBox {
-	if height == 0 {
+func (s snowLayerModel) BBox(cube.Pos, world.BlockSource) []cube.BBox {
+	if s.Height == 0 {
 		return nil
 	}
-	return []cube.BBox{cube.Box(0, 0, 0, 1, float64(height)/8, 1)}
+	return []cube.BBox{cube.Box(0, 0, 0, 1, float64(s.Height)/8, 1)}
 }
 
-func (height snowLayerModel) SelectionBox() cube.BBox {
-	return cube.Box(0, 0, 0, 1, float64(height+1)/8, 1)
+func (s snowLayerModel) SelectionBox() cube.BBox {
+	if s.Covered {
+		return cube.Box(0, 0, 0, 1, 1, 1)
+	}
+	return cube.Box(0, 0, 0, 1, float64(s.Height+1)/8, 1)
 }
 
-func (height snowLayerModel) FaceSolid(_ cube.Pos, face cube.Face, _ world.BlockSource) bool {
-	return face == cube.FaceDown && height > 0
+func (s snowLayerModel) FaceSolid(_ cube.Pos, face cube.Face, _ world.BlockSource) bool {
+	return face == cube.FaceDown && s.Height > 0
 }
 
 // allSnowLayers enumerates the palette states with snow-layer item metadata.
