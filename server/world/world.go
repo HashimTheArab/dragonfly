@@ -417,23 +417,18 @@ func (tx *Tx) setBlock(pos cube.Pos, b Block, opts *SetOpts) {
 			}
 		} else {
 			previous := c.Block(x, y, z, 1)
-			next := airRID
-			if w.conf.Blocks.LiquidDisplacingBlock(rid) {
-				if displacer, ok := LiquidDisplacerOf(b); ok {
-					_, sourceWaterOnly := displacer.(paletteSourceWaterDisplacer)
-					if !sourceWaterOnly {
-						next = previous
-					}
-					if w.conf.Blocks.LiquidBlock(before) {
-						if displacer.CanDisplace(w.conf.Blocks.BlockByRuntimeIDOrAir(before).(Liquid)) {
-							next = before
-						}
-					} else if w.conf.Blocks.LiquidBlock(previous) {
-						next = airRID
-						if displacer.CanDisplace(w.conf.Blocks.BlockByRuntimeIDOrAir(previous).(Liquid)) {
-							next = previous
-						}
-					}
+			next := previous
+			var primary, secondary Block
+			if w.conf.Blocks.LiquidBlock(before) {
+				primary = w.conf.Blocks.BlockByRuntimeIDOrAir(before)
+			}
+			if previous != airRID {
+				secondary = w.conf.Blocks.BlockByRuntimeIDOrAir(previous)
+			}
+			if liquid, changed := SecondaryLiquidChange(b, primary, secondary); changed {
+				next = airRID
+				if liquid != nil {
+					next = w.conf.Blocks.BlockRuntimeID(liquid)
 				}
 			}
 			if next != previous {

@@ -181,10 +181,10 @@ func planSupportClick(src PlacementSource, registry world.BlockRegistry, pose Pl
 	eye := pose.Position.Add(mgl64.Vec3{0, pose.EyeHeight, 0})
 	clicked := func(face cube.Face) cube.Pos { return target.Side(face.Opposite()) }
 	var memo clickMemo
-	if plan, ok := planClick(src, registry, pose, target, required, use, faces, opts, clicked, supportAim(src, eye, opts.Reach, false, canClick), false, &memo); ok || !opts.FreeAim || !memo.freeAimMayDiffer(src, faces, clicked, eye, opts.Reach, canClick) {
+	if plan, ok := planClick(src, registry, pose, target, required, use, faces, opts, 0, clicked, supportAim(src, eye, opts.Reach, false, canClick), false, &memo); ok || !opts.FreeAim || !memo.freeAimMayDiffer(src, faces, clicked, eye, opts.Reach, canClick) {
 		return plan, ok
 	}
-	return planClick(src, registry, pose, target, required, use, faces, opts, clicked, supportAim(src, eye, opts.Reach, true, canClick), true, &memo)
+	return planClick(src, registry, pose, target, required, use, faces, opts, 0, clicked, supportAim(src, eye, opts.Reach, true, canClick), true, &memo)
 }
 
 // PlanItemUse finds a click on target itself that turns it into required when
@@ -196,6 +196,27 @@ func PlanItemUse(src PlacementSource, registry world.BlockRegistry, pose Placeme
 	if used == nil {
 		return PlacementPlan{}, false
 	}
+	return planTargetClick(src, registry, pose, target, required, used, opts, 0, CanClickToPlace)
+}
+
+// PlanWaterlogging finds a click on target that adds the requested water
+// source without changing the primary block or writing to another cell.
+func PlanWaterlogging(src PlacementSource, registry world.BlockRegistry, pose PlacementPose, target cube.Pos, water world.Liquid, bucket item.Bucket, opts PlacementPlanOptions) (PlacementPlan, bool) {
+	if src == nil || registry == nil || water == nil || water.LiquidType() != "water" || src.Dimension().WaterEvaporates() {
+		return PlacementPlan{}, false
+	}
+	current, loaded := src.BlockLoaded(target)
+	displacer, ok := world.LiquidDisplacerOf(current)
+	if !loaded || !ok || !displacer.CanDisplace(water) {
+		return PlacementPlan{}, false
+	}
+	if liquid, wet := src.Liquid(target); wet && world.MatchesBuiltState(registry, src, target, water, liquid) {
+		return PlacementPlan{}, false
+	}
+	return planTargetClick(src, registry, pose, target, water, bucket, opts, 1, canClickToUse)
+}
+
+func planTargetClick(src PlacementSource, registry world.BlockRegistry, pose PlacementPose, target cube.Pos, required world.Block, use any, opts PlacementPlanOptions, layer uint8, canClick func(world.Block) bool) (PlacementPlan, bool) {
 	faces := opts.Faces
 	if faces == nil {
 		faces = []cube.Face{cube.FaceUp, cube.FaceNorth, cube.FaceSouth, cube.FaceWest, cube.FaceEast, cube.FaceDown}
@@ -203,10 +224,10 @@ func PlanItemUse(src PlacementSource, registry world.BlockRegistry, pose Placeme
 	eye := pose.Position.Add(mgl64.Vec3{0, pose.EyeHeight, 0})
 	clicked := func(cube.Face) cube.Pos { return target }
 	var memo clickMemo
-	if plan, ok := planClick(src, registry, pose, target, required, used, faces, opts, clicked, supportAim(src, eye, opts.Reach, false, CanClickToPlace), false, &memo); ok || !opts.FreeAim || !memo.freeAimMayDiffer(src, faces, clicked, eye, opts.Reach, CanClickToPlace) {
+	if plan, ok := planClick(src, registry, pose, target, required, use, faces, opts, layer, clicked, supportAim(src, eye, opts.Reach, false, canClick), false, &memo); ok || !opts.FreeAim || !memo.freeAimMayDiffer(src, faces, clicked, eye, opts.Reach, canClick) {
 		return plan, ok
 	}
-	return planClick(src, registry, pose, target, required, used, faces, opts, clicked, supportAim(src, eye, opts.Reach, true, CanClickToPlace), true, &memo)
+	return planClick(src, registry, pose, target, required, use, faces, opts, layer, clicked, supportAim(src, eye, opts.Reach, true, canClick), true, &memo)
 }
 
 // clickAim admits a face of clicked and returns how to aim at sample points
@@ -300,7 +321,7 @@ func (m *clickMemo) freeAimMayDiffer(src PlacementSource, faces []cube.Face, cli
 // planClick searches faces for a reachable, visible click on the block
 // clicked returns for each face, aimed through aim, predicting what using use
 // there writes. An aimed pass records into memo what a freeYaw pass reads.
-func planClick(src PlacementSource, registry world.BlockRegistry, pose PlacementPose, target cube.Pos, required world.Block, use any, faces []cube.Face, opts PlacementPlanOptions, clickedFor func(cube.Face) cube.Pos, aim clickAim, freeYaw bool, memo *clickMemo) (PlacementPlan, bool) {
+func planClick(src PlacementSource, registry world.BlockRegistry, pose PlacementPose, target cube.Pos, required world.Block, use any, faces []cube.Face, opts PlacementPlanOptions, layer uint8, clickedFor func(cube.Face) cube.Pos, aim clickAim, freeYaw bool, memo *clickMemo) (PlacementPlan, bool) {
 	if src == nil || registry == nil || required == nil || opts.Reach <= 0 || math.IsInf(opts.Reach, 0) || math.IsNaN(opts.Reach) {
 		return PlacementPlan{}, false
 	}
@@ -321,7 +342,7 @@ func planClick(src PlacementSource, registry world.BlockRegistry, pose Placement
 	}
 	eye := pose.Position.Add(mgl64.Vec3{0, pose.EyeHeight, 0})
 	limits := placementLimits{reach: opts.Reach, actors: opts.Actors}
-	match := placementMatch{src: src, registry: registry, target: target, required: required, expected: opts.Expected}
+	match := placementMatch{src: src, registry: registry, target: target, required: required, expected: opts.Expected, targetLayer: layer}
 	for _, face := range faces {
 		if face < cube.FaceDown || face > cube.FaceEast {
 			continue
@@ -530,11 +551,12 @@ func placementVisible(src PlacementSource, eye, hit mgl64.Vec3, clicked cube.Pos
 
 // placementMatch validates predicted writes against one PlanPlacement request.
 type placementMatch struct {
-	src      PlacementSource
-	registry world.BlockRegistry
-	target   cube.Pos
-	required world.Block
-	expected func(cube.Pos) (world.Block, bool)
+	src         PlacementSource
+	registry    world.BlockRegistry
+	target      cube.Pos
+	required    world.Block
+	expected    func(cube.Pos) (world.Block, bool)
+	targetLayer uint8
 }
 
 // changes validates all layers and matches every primary write against the
@@ -551,6 +573,13 @@ func (m placementMatch) changes(changes []PredictedBlockChange) bool {
 		}
 		if _, valid := NormaliseLayerBlock(change.Block, change.Layer); !valid {
 			return false
+		}
+		if m.targetLayer == 1 {
+			if change.Layer != 1 || change.Pos != m.target || !world.MatchesBuiltState(m.registry, after, change.Pos, m.required, change.Block) {
+				return false
+			}
+			matched = true
+			continue
 		}
 		if change.Layer != 0 {
 			continue

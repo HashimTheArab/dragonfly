@@ -502,6 +502,35 @@ func TestBlock_BucketWaterloggingMatchesWorld(t *testing.T) {
 	}
 }
 
+func TestBlock_PlanWaterloggingTargetsLichen(t *testing.T) {
+	registry := world.DefaultBlockRegistry
+	registry.Finalize()
+	lichen, ok := registry.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(1)})
+	if !ok {
+		t.Fatal("missing floor lichen")
+	}
+	target := cube.Pos{0, 65, 0}
+	terrain := map[cube.Pos]world.Block{target: lichen, target.Side(cube.FaceDown): Stone{}}
+	src := newPlacementTestSource(world.Overworld, terrain)
+	pose := PlacementPose{Position: target.Vec3Centre().Add(mgl64.Vec3{0, 2, 0}), EyeHeight: 1.62}
+	water := Water{Depth: 8}
+	bucket := item.Bucket{Content: item.LiquidBucketContent(water)}
+	opts := PlacementPlanOptions{Faces: []cube.Face{cube.FaceUp}, Reach: 5}
+
+	plan, ok := PlanWaterlogging(src, registry, pose, target, water, bucket, opts)
+	if !ok || plan.Clicked != target || plan.Face != cube.FaceUp {
+		t.Fatalf("waterlogging plan = %+v, %v", plan, ok)
+	}
+	assertPlacementChanges(t, plan.Changes, PredictedBlockChange{Pos: target, Block: water, Layer: 1})
+	if _, ok := PlanUsePlacement(src, registry, pose, target, water, bucket, opts); ok {
+		t.Error("primary-layer placement accepted waterlogging")
+	}
+	src.liquids[target] = water
+	if _, ok := PlanWaterlogging(src, registry, pose, target, water, bucket, opts); ok {
+		t.Error("waterlogging plan offered to refill an existing source")
+	}
+}
+
 type placementTestStillWaterReplaceable struct{ Stone }
 
 func (placementTestStillWaterReplaceable) ReplaceableBy(material world.Block) bool {

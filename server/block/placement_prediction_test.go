@@ -1,6 +1,7 @@
 package block
 
 import (
+	"context"
 	"slices"
 	"testing"
 
@@ -462,13 +463,56 @@ func TestBlock_ReplacingPrimaryLiquidWithLichenClearsObsoleteLayer(t *testing.T)
 
 	w := world.Config{Synchronous: true}.New()
 	defer w.Close()
-	runWorld(w, func(tx *world.Tx) {
+	if err := w.Do(func(tx *world.Tx) {
 		tx.BuildStructure(pos, liquidCell{primary: flowing, secondary: flowing})
+		view := newPlacementViewForTest(tx)
+		view.SetBlock(pos, lichen, nil)
+		secondary, written := PredictedBlockAt(view.changes, pos, 1)
+		if _, air := secondary.(Air); !written || !air {
+			t.Errorf("predicted secondary = %v, %v, want air write", secondary, written)
+		}
+		if got := view.Block(pos); !world.MatchesBuiltState(world.DefaultBlockRegistry, view, pos, lichen, got) {
+			t.Errorf("predicted primary = %v, want lichen", got)
+		}
 		tx.SetBlock(pos, lichen, nil)
 		if got, wet := tx.Liquid(pos); wet {
 			t.Errorf("unexpected secondary liquid after placing lichen: %v", got)
 		}
-	})
+	}).Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBlock_MergingSlabClearsSecondaryLiquidAfterPrimaryOnlyWrite(t *testing.T) {
+	pos := cube.Pos{0, 64, 0}
+	half := Slab{Block: Stone{}}
+	double := Slab{Block: Stone{}, Double: true}
+	source := Water{Still: true, Depth: 8}
+	flowing := Water{Depth: 7}
+	primaryOnly := &world.SetOpts{DisableLiquidDisplacement: true}
+
+	w := world.Config{Synchronous: true}.New()
+	defer w.Close()
+	if err := w.Do(func(tx *world.Tx) {
+		tx.SetBlock(pos, half, nil)
+
+		view := newPlacementViewForTest(tx)
+		view.SetLiquid(pos, source)
+		view.SetBlock(pos, flowing, primaryOnly)
+		view.SetBlock(pos, double, nil)
+		if _, wet := view.Liquid(pos); wet {
+			t.Error("predicted double slab retained water")
+		}
+
+		tx.SetLiquid(pos, source)
+		tx.SetBlock(pos, flowing, primaryOnly)
+		tx.SetBlock(pos, double, nil)
+		if _, wet := tx.Liquid(pos); wet {
+			t.Error("double slab retained water after a primary-only write")
+		}
+	}).Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestBlock_PlacementViewSetLiquidUsesVanillaLayer(t *testing.T) {

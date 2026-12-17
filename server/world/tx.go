@@ -133,6 +133,26 @@ func (tx *Tx) BlockLoaded(pos cube.Pos) (Block, bool) {
 	return tx.World().blockLoaded(pos)
 }
 
+// SecondaryBlockLoaded reads layer one without loading or generating chunks.
+func (tx *Tx) SecondaryBlockLoaded(pos cube.Pos) (Block, bool) {
+	if tx.view != nil {
+		if view, ok := tx.view.(SecondaryBlockSource); ok {
+			return view.SecondaryBlockLoaded(pos)
+		}
+		tx.rejectDetached()
+	}
+	w := tx.World()
+	if pos.OutOfBounds(w.Range()) {
+		return w.conf.Blocks.Air(), false
+	}
+	column, ok := w.chunks[chunkPosFromBlockPos(pos)]
+	if !ok {
+		return w.conf.Blocks.Air(), false
+	}
+	rid := column.Block(uint8(pos[0]), int16(pos[1]), uint8(pos[2]), 1)
+	return w.conf.Blocks.BlockByRuntimeIDOrAir(rid), true
+}
+
 // BlocksWithin returns an iterator over the positions of blocks matching any of the block states passed, within a
 // horizontal square radius around pos. Chunks not in memory are read from the world save; missing chunks are
 // skipped, not generated. Only the primary block layer is searched and blocks are matched by their state alone.
