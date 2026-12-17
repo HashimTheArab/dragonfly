@@ -10,6 +10,7 @@ import (
 	// registered in the init function in this package.
 	_ "github.com/df-mc/dragonfly/server/block"
 	"github.com/df-mc/dragonfly/server/item"
+	"github.com/df-mc/dragonfly/server/item/potion"
 	"github.com/df-mc/dragonfly/server/world"
 	"github.com/sandertv/gophertunnel/minecraft/nbt"
 )
@@ -89,7 +90,7 @@ type creativeItemEntry struct {
 }
 
 // registerCreativeItems initialises the creative items, registering all creative items that have also been registered as
-// normal items and are present in vanilla.
+// normal items and are present in vanilla. Potions whose effects the server does not implement are left out.
 // noinspection GoUnusedFunction
 //
 //lint:ignore U1000 Function is used through compiler directives.
@@ -99,8 +100,26 @@ func registerCreativeItems() {
 		RegisterGroup(group)
 	}
 	for _, entry := range items {
-		RegisterItem(entry)
+		if !inertPotion(entry.Stack.Item()) {
+			RegisterItem(entry)
+		}
 	}
+}
+
+// inertPotion reports whether it holds a potion that describes effects without having any on the server.
+func inertPotion(it world.Item) bool {
+	var p potion.Potion
+	switch it := it.(type) {
+	case item.Potion:
+		p = it.Type
+	case item.SplashPotion:
+		p = it.Type
+	case item.LingeringPotion:
+		p = it.Type
+	case item.Arrow:
+		p = it.Tip
+	}
+	return p.HasUnimplementedEffects()
 }
 
 // VanillaItems returns the creative groups and items from Minecraft's embedded
