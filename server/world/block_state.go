@@ -139,6 +139,9 @@ func (b unknownBlock) LightDiffusionLevel() uint8 {
 // LightEmissionLevel returns the light the block's state gives off, or the block's resting
 // value for a state the shared data lacks.
 func (b unknownBlock) LightEmissionLevel() uint8 {
+	if b.light.uncertain {
+		return 0
+	}
 	if b.light.known {
 		return b.light.emission
 	}
