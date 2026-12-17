@@ -95,6 +95,9 @@ func IsUnknownBlock(b Block) bool {
 // block. It is not named ReplaceableBy, as that would make every unknown block
 // satisfy block.Replaceable. More of the same block adds to it instead.
 func (b unknownBlock) replacedBy(material Block) bool {
+	if _, liquid := material.(Liquid); liquid {
+		return false
+	}
 	replaceable := replaceableUnknownBlocks[b.Name]
 	if r, ok := b.placementItem.(replaceableBlock); ok {
 		replaceable = r.ReplaceableBy(material)

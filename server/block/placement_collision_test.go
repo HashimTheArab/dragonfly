@@ -64,6 +64,8 @@ func TestCanReplace_UsesBlockRule(t *testing.T) {
 		{name: "missing current", with: Stone{}},
 		{name: "missing material", current: Air{}},
 		{name: "leaf litter", current: paletteBlock(t, "minecraft:leaf_litter"), with: Stone{}, want: true},
+		{name: "leaf litter by water", current: paletteBlock(t, "minecraft:leaf_litter"), with: Water{Depth: 8}},
+		{name: "partial snow by water", current: snowState(t, 0), with: Water{Depth: 8}},
 		{name: "leaf litter by itself", current: paletteBlock(t, "minecraft:leaf_litter"), with: paletteBlock(t, "minecraft:leaf_litter")},
 		{name: "leaf litter by another unknown block", current: paletteBlock(t, "minecraft:leaf_litter"), with: paletteBlock(t, "minecraft:trapped_chest"), want: true},
 		{name: "one snow layer", current: snowState(t, 0), with: Stone{}, want: true},
