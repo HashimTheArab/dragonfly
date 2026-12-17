@@ -98,7 +98,7 @@ func TestGlowLichenModelMatchesSharedPalette(t *testing.T) {
 	}
 }
 
-func TestSetBlockPreservesNonLiquidOverlayOnDisplacer(t *testing.T) {
+func TestSetBlockClearsNonLiquidOverlayUnderLichen(t *testing.T) {
 	w := Config{Synchronous: true}.New()
 	defer w.Close()
 	pos := cube.Pos{0, 64, 0}
@@ -116,8 +116,8 @@ func TestSetBlockPreservesNonLiquidOverlayOnDisplacer(t *testing.T) {
 		rid := registry.BlockRuntimeID(overlay)
 		column.SetBlock(0, 64, 0, 1, rid)
 		tx.SetBlock(pos, ceiling, nil)
-		if got := column.Block(0, 64, 0, 1); got != rid {
-			t.Errorf("secondary runtime ID = %d, want preserved overlay %d", got, rid)
+		if got := column.Block(0, 64, 0, 1); got != registry.AirRuntimeID() {
+			t.Errorf("secondary runtime ID = %d, want air after placing lichen", got)
 		}
 	}).Wait(context.Background()); err != nil {
 		t.Fatal(err)

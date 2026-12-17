@@ -420,13 +420,16 @@ func (tx *Tx) setBlock(pos cube.Pos, b Block, opts *SetOpts) {
 			next := airRID
 			if w.conf.Blocks.LiquidDisplacingBlock(rid) {
 				if displacer, ok := LiquidDisplacerOf(b); ok {
-					next = previous
+					_, sourceWaterOnly := displacer.(paletteSourceWaterDisplacer)
+					if !sourceWaterOnly {
+						next = previous
+					}
 					if w.conf.Blocks.LiquidBlock(before) {
 						if displacer.CanDisplace(w.conf.Blocks.BlockByRuntimeIDOrAir(before).(Liquid)) {
 							next = before
 						}
-					} else if w.conf.Blocks.LiquidBlock(previous) && !displacer.CanDisplace(w.conf.Blocks.BlockByRuntimeIDOrAir(previous).(Liquid)) {
-						next = airRID
+					} else if sourceWaterOnly && w.conf.Blocks.LiquidBlock(previous) && displacer.CanDisplace(w.conf.Blocks.BlockByRuntimeIDOrAir(previous).(Liquid)) {
+						next = previous
 					}
 				}
 			}

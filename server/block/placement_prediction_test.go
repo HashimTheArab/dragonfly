@@ -411,6 +411,43 @@ func TestBlock_ReplacingWaterloggedBlockChecksSecondaryLiquid(t *testing.T) {
 	}
 }
 
+type liquidCell struct {
+	primary, secondary world.Liquid
+}
+
+func (liquidCell) Dimensions() [3]int { return [3]int{1, 1, 1} }
+
+func (cell liquidCell) At(int, int, int, func(int, int, int) world.Block) (world.Block, world.Liquid) {
+	return cell.primary, cell.secondary
+}
+
+func TestBlock_ReplacingPrimaryLiquidWithLichenClearsObsoleteLayer(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	lichen, ok := world.DefaultBlockRegistry.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(1)})
+	if !ok {
+		t.Fatal("glow lichen missing from registry")
+	}
+	pos := cube.Pos{0, 64, 0}
+	flowing := Water{Depth: 7}
+	src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{pos: flowing})
+	src.liquids[pos] = flowing
+	view := newPlacementViewForTest(src)
+	view.SetBlock(pos, lichen, nil)
+	if got, found := PredictedBlockAt(view.changes, pos, 1); !found || got != (Air{}) {
+		t.Errorf("predicted secondary = %v, %v, want clear write", got, found)
+	}
+
+	w := world.Config{Synchronous: true}.New()
+	defer w.Close()
+	runWorld(w, func(tx *world.Tx) {
+		tx.BuildStructure(pos, liquidCell{primary: flowing, secondary: flowing})
+		tx.SetBlock(pos, lichen, nil)
+		if got, wet := tx.Liquid(pos); wet {
+			t.Errorf("unexpected secondary liquid after placing lichen: %v", got)
+		}
+	})
+}
+
 func TestBlock_PlacementViewSetLiquidUsesVanillaLayer(t *testing.T) {
 	pos := cube.Pos{4, 64, 7}
 	sourceWater := Water{Still: true, Depth: 8}
