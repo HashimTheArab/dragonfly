@@ -135,8 +135,14 @@ func (tx *Tx) BlockLoaded(pos cube.Pos) (Block, bool) {
 
 // SecondaryBlockLoaded reads layer one without loading or generating chunks.
 func (tx *Tx) SecondaryBlockLoaded(pos cube.Pos) (Block, bool) {
+	return tx.SecondaryBlockForPlacement(pos, false)
+}
+
+// SecondaryBlockForPlacement passes the placement reader's legacy assumption
+// through a detached transaction. A live transaction always reads exact data.
+func (tx *Tx) SecondaryBlockForPlacement(pos cube.Pos, assumeSingleLayer bool) (Block, bool) {
 	if tx.view != nil {
-		return SecondaryBlockFromSource(tx.view, pos)
+		return SecondaryBlockForPlacement(tx.view, pos, assumeSingleLayer)
 	}
 	w := tx.World()
 	if pos.OutOfBounds(w.Range()) {

@@ -569,9 +569,16 @@ func TestBlock_PlanScaffoldStartsASidewaysRow(t *testing.T) {
 	t.Run("legacy target contains flowing water", func(t *testing.T) {
 		src.blocks[target] = Water{Depth: 7}
 		defer delete(src.blocks, target)
-		cell, _, ok := PlanScaffold(src, world.DefaultBlockRegistry, user, target, log, Log{Wood: OakWood()}, Dirt{}, nil, opts)
-		if !ok || cell.X() != 0 || cell.Y() != 65 {
-			t.Fatalf("scaffold = %v, %v; want one along the submerged log's axis", cell, ok)
+		check := func(source PlacementSource) {
+			cell, _, ok := PlanScaffold(source, world.DefaultBlockRegistry, user, target, log, Log{Wood: OakWood()}, Dirt{}, nil, opts)
+			if !ok || cell.X() != 0 || cell.Y() != 65 {
+				t.Errorf("scaffold from %T = %v, %v; want one along the submerged log's axis", source, cell, ok)
+			}
+		}
+		check(src)
+		stage := newPlacementViewForTest(src)
+		if !world.RunBlockTransaction(legacyBlockTransactionView{stage}, func(tx *world.Tx) { check(tx) }) {
+			t.Fatal("detached scaffold prediction did not complete")
 		}
 	})
 	if _, _, ok := PlanScaffold(src, world.DefaultBlockRegistry, user, target, log, Log{Wood: OakWood()}, Dirt{}, func(cube.Pos) bool { return false }, opts); ok {
