@@ -418,7 +418,7 @@ func (tx *Tx) setBlock(pos cube.Pos, b Block, opts *SetOpts) {
 		} else if w.conf.Blocks.LiquidDisplacingBlock(rid) {
 			if w.conf.Blocks.LiquidBlock(before) {
 				l := w.conf.Blocks.BlockByRuntimeIDOrAir(before)
-				if b.(LiquidDisplacer).CanDisplace(l.(Liquid)) {
+				if displacer, ok := LiquidDisplacerOf(b); ok && displacer.CanDisplace(l.(Liquid)) {
 					c.SetBlock(x, y, z, 1, before)
 					secondLayer = l
 				}
@@ -613,7 +613,7 @@ func (tx *Tx) setLiquid(pos cube.Pos, b Liquid) {
 	}
 	x, y, z := uint8(pos[0]), int16(pos[1]), uint8(pos[2])
 	if !replaceable(w, c, pos, b) {
-		if displacer, ok := w.blockInChunk(c, pos).(LiquidDisplacer); !ok || !displacer.CanDisplace(b) {
+		if displacer, ok := LiquidDisplacerOf(w.blockInChunk(c, pos)); !ok || !displacer.CanDisplace(b) {
 			return
 		}
 	}

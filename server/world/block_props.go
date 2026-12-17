@@ -35,6 +35,7 @@ func newUnknownBlock(s BlockState) unknownBlock {
 		if values, ok := block.PropertiesAt(state.Properties); ok {
 			b.light = stateLight{emission: values.LightEmission, dampening: values.LightDampening, minimumDampening: values.LightDampening, known: true}
 			if s.Name == "minecraft:glow_lichen" {
+				b.sourceWaterloggable = values.CanContainLiquidSource
 				collision, known := block.Shape(values.CollisionShape)
 				outline, available := block.Shape(values.OutlineShape)
 				if known && len(collision) == 0 && available && len(outline) == 1 {

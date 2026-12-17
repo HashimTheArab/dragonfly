@@ -207,7 +207,7 @@ func (v *placementView) SetBlock(pos cube.Pos, b world.Block, opts *world.SetOpt
 		return
 	}
 	oldPrimaryLiquid, primaryWasLiquid := oldPrimary.(world.Liquid)
-	if displacer, ok := b.(world.LiquidDisplacer); ok {
+	if displacer, ok := world.LiquidDisplacerOf(b); ok {
 		if primaryWasLiquid && displacer.CanDisplace(oldPrimaryLiquid) {
 			v.setSecondaryLiquid(pos, oldPrimaryLiquid)
 		}
@@ -235,7 +235,7 @@ func (v *placementView) SetLiquid(pos cube.Pos, liquid world.Liquid) {
 		return
 	}
 
-	displacer, canDisplace := primary.(world.LiquidDisplacer)
+	displacer, canDisplace := world.LiquidDisplacerOf(primary)
 	if !world.CanReplace(primary, liquid) && (!canDisplace || !displacer.CanDisplace(liquid)) {
 		return
 	}

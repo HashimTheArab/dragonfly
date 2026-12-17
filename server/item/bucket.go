@@ -152,7 +152,7 @@ func (b Bucket) EncodeItem() (name string, meta int16) {
 }
 
 func canDisplace(b world.Block, liq world.Liquid) bool {
-	if d, ok := b.(world.LiquidDisplacer); ok {
+	if d, ok := world.LiquidDisplacerOf(b); ok {
 		return d.CanDisplace(liq)
 	}
 	return false

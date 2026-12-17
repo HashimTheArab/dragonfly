@@ -3589,7 +3589,7 @@ func (p *Player) resendNearbyBlock(pos cube.Pos) {
 	}
 	b := p.tx.Block(pos)
 	p.session().ViewBlockUpdate(pos, b, 0)
-	if _, ok := b.(world.LiquidDisplacer); ok {
+	if _, ok := world.LiquidDisplacerOf(b); ok {
 		liq, _ := p.tx.Liquid(pos)
 		p.session().ViewBlockUpdate(pos, liq, 1)
 	}

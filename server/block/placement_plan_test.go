@@ -387,6 +387,19 @@ func TestBlock_PlanUsePlacementEmptiesABucket(t *testing.T) {
 			}
 		})
 	}
+	t.Run("source water stays in lichen", func(t *testing.T) {
+		support := target.Side(cube.FaceDown)
+		lichen, ok := world.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(1)})
+		if !ok {
+			t.Fatal("missing floor lichen")
+		}
+		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{support: lichen})
+		opts := PlacementPlanOptions{Reach: 5, Faces: []cube.Face{cube.FaceUp}}
+		if plan, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, user, target, water, bucket, opts); ok {
+			t.Errorf("planned primary water above lichen: %+v", plan)
+		}
+	})
+
 	t.Run("thin snow beyond reach", func(t *testing.T) {
 		pose := PlacementPose{Position: mgl64.Vec3{0.5, 66.78, 0.5}, EyeHeight: 1.62}
 		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{target.Side(cube.FaceDown): snowState(t, 0)})
@@ -417,6 +430,75 @@ func TestBlock_PlanUsePlacementEmptiesABucket(t *testing.T) {
 	nether := newPlacementTestSource(world.Nether, map[cube.Pos]world.Block{target.Side(cube.FaceDown): Netherrack{}})
 	if _, ok := PlanUsePlacement(nether, world.DefaultBlockRegistry, user, target, water, bucket, PlacementPlanOptions{Reach: 5}); ok {
 		t.Fatal("planned water in the Nether, where it evaporates")
+	}
+}
+
+func TestBlock_BucketWaterloggingMatchesWorld(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	lichen, ok := world.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(1)})
+	if !ok {
+		t.Fatal("missing floor lichen")
+	}
+	litter := paletteBlock(t, "minecraft:leaf_litter")
+	snow := snowState(t, 0)
+	for _, test := range []struct {
+		name               string
+		clicked, neighbour world.Block
+		layer              uint8
+		beside             bool
+	}{
+		{name: "clicked lichen", clicked: lichen, layer: 1},
+		{name: "adjacent lichen", clicked: Stone{}, neighbour: lichen, layer: 1, beside: true},
+		{name: "clicked leaf litter", clicked: litter, beside: true},
+		{name: "clicked snow", clicked: snow, beside: true},
+		{name: "adjacent leaf litter", clicked: Stone{}, neighbour: litter, beside: true},
+		{name: "adjacent snow", clicked: Stone{}, neighbour: snow, beside: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			pos := cube.Pos{0, 64, 0}
+			next := pos.Side(cube.FaceUp)
+			terrain := map[cube.Pos]world.Block{pos: test.clicked}
+			if test.neighbour != nil {
+				terrain[next] = test.neighbour
+			}
+			src := newPlacementTestSource(world.Overworld, terrain)
+			water := Water{Depth: 8}
+			bucket := item.Bucket{Content: item.LiquidBucketContent(water)}
+			changes, known, _ := predictPlacementWithLimits(src, &PlacementPose{}, pos, cube.FaceUp, mgl64.Vec3{}, bucket, placementLimits{})
+			if !known {
+				t.Fatal("bucket placement prediction used unknown terrain")
+			}
+			cell := pos
+			if test.beside {
+				cell = next
+			}
+			if test.neighbour != nil && test.layer == 0 {
+				assertPlacementChanges(t, changes)
+			} else {
+				assertPlacementChanges(t, changes, PredictedBlockChange{Pos: cell, Block: water, Layer: test.layer})
+			}
+
+			w := world.Config{Synchronous: true}.New()
+			defer w.Close()
+			runWorld(w, func(tx *world.Tx) {
+				for p, b := range terrain {
+					tx.SetBlock(p, b, nil)
+				}
+				used := bucket.UseOnBlock(pos, cube.FaceUp, mgl64.Vec3{}, tx, nil, &item.UseContext{})
+				if used != (len(changes) == 1) {
+					t.Errorf("bucket used = %v, predicted changes = %+v", used, changes)
+				}
+				if got, wet := tx.Liquid(cell); wet != used || wet && got != water {
+					t.Errorf("liquid at %v = %v, %v", cell, got, wet)
+				}
+				if test.layer == 1 {
+					name, _ := tx.Block(cell).EncodeBlock()
+					if name != "minecraft:glow_lichen" {
+						t.Errorf("waterlogging replaced lichen with %v", tx.Block(cell))
+					}
+				}
+			})
+		})
 	}
 }
 

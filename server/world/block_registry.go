@@ -620,7 +620,7 @@ func (br *BasicBlockRegistry) finalizeLocked() {
 		if _, ok := b.(Liquid); ok {
 			info.set(blockFlagLiquid)
 		}
-		if _, ok := b.(LiquidDisplacer); ok {
+		if _, ok := LiquidDisplacerOf(b); ok {
 			info.set(blockFlagLiquidDisplacing)
 		}
 		br.blockInfos[rid] = info
