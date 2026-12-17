@@ -52,7 +52,7 @@ func TestMayActivate_HeldItemAndStance(t *testing.T) {
 	}
 }
 
-func TestActivatesWithoutUsingHeldItem(t *testing.T) {
+func TestPredictActivationWithoutUsingHeldItem(t *testing.T) {
 	bucket := item.NewStack(item.Bucket{Content: item.LiquidBucketContent(Water{Depth: 8})}, 1)
 	for _, test := range []struct {
 		name           string
@@ -60,12 +60,20 @@ func TestActivatesWithoutUsingHeldItem(t *testing.T) {
 		sneaking, want bool
 	}{
 		{name: "wooden door", block: WoodDoor{Wood: OakWood()}, want: true},
+		{name: "wooden trapdoor", block: WoodTrapdoor{Wood: OakWood()}, want: true},
 		{name: "sneaking past activation", block: WoodDoor{Wood: OakWood()}, sneaking: true},
 		{name: "empty lectern may decline activation", block: Lectern{}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := ActivatesWithoutUsingHeldItem(test.block, bucket, test.sneaking); got != test.want {
-				t.Fatalf("ActivatesWithoutUsingHeldItem = %t, want %t", got, test.want)
+			after, ok := PredictActivationWithoutUsingHeldItem(test.block, bucket, test.sneaking)
+			if ok != test.want {
+				t.Fatalf("predicted activation = %t, want %t", ok, test.want)
+			}
+			if ok {
+				_, state := after.EncodeBlock()
+				if open := state["open_bit"]; open != true {
+					t.Fatalf("predicted activation did not open the block: %v", state)
+				}
 			}
 		})
 	}

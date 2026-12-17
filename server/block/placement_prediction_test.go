@@ -565,7 +565,10 @@ func TestBlock_PredictionWithLegacyLayerSource(t *testing.T) {
 	if !ok {
 		t.Error("legacy single-layer source could not plan a solid replacement over water")
 	} else {
-		assertPlacementChanges(t, plan.Changes, PredictedBlockChange{Pos: target, Block: Cobblestone{}})
+		assertPlacementChanges(t, plan.Changes,
+			PredictedBlockChange{Pos: target, Block: Air{}, Layer: 1},
+			PredictedBlockChange{Pos: target, Block: Cobblestone{}},
+		)
 	}
 
 	src.liquids[target] = Water{Still: true, Depth: 8}

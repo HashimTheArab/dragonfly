@@ -103,8 +103,7 @@ func PlanScaffold(src PlacementSource, registry world.BlockRegistry, pose Placem
 		if cell.OutOfBounds(src.Range()) || allowed != nil && !allowed(cell) {
 			continue
 		}
-		current, loaded := src.BlockLoaded(cell)
-		if !loaded || current == nil || !world.CanReplace(current, scaffold) {
+		if current, loaded := src.BlockLoaded(cell); !loaded || current == nil || !world.CanReplace(current, scaffold) {
 			continue
 		}
 		if scaffoldFalls(src, cell, scaffold) {
@@ -122,18 +121,6 @@ func PlanScaffold(src PlacementSource, registry world.BlockRegistry, pose Placem
 		plan, ok := PlanPlacement(src, registry, pose, cell, scaffold, scaffold, scaffoldOpts)
 		if !ok {
 			continue
-		}
-		if _, primaryLiquid := current.(world.Liquid); primaryLiquid {
-			_, customPlacement := scaffold.(item.UsableOnBlock)
-			placedScaffold, _ := PredictedBlockAt(plan.Changes, cell, 0)
-			_, displacesLiquid := world.LiquidDisplacerOf(placedScaffold)
-			_, wroteSecondary := PredictedBlockAt(plan.Changes, cell, 1)
-			if !customPlacement && !displacesLiquid && !wroteSecondary {
-				if _, known := world.SecondaryBlockFromSource(src, cell); !known {
-					// Default solid placement clears layer one even when a legacy reader cannot observe it.
-					plan.Changes = slices.Insert(plan.Changes, 0, PredictedBlockChange{Pos: cell, Block: Air{}, Layer: 1})
-				}
-			}
 		}
 		after := &placementView{src: src, changes: plan.Changes, known: true}
 		placed, ok := PlanPlacement(after, registry, pose, target, required, material, opts)

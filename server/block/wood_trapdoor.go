@@ -55,9 +55,14 @@ func (t WoodTrapdoor) UseOnBlock(pos cube.Pos, face cube.Face, clickPos mgl64.Ve
 	return placed(ctx)
 }
 
+func (t WoodTrapdoor) toggled() WoodTrapdoor {
+	t.Open = !t.Open
+	return t
+}
+
 // Activate ...
 func (t WoodTrapdoor) Activate(pos cube.Pos, _ cube.Face, tx *world.Tx, _ item.User, _ *item.UseContext) bool {
-	t.Open = !t.Open
+	t = t.toggled()
 	tx.SetBlock(pos, t, nil)
 	if t.Open {
 		tx.PlaySound(pos.Vec3Centre(), sound.TrapdoorOpen{Block: t})

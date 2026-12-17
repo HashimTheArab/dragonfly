@@ -582,6 +582,16 @@ func TestBlock_PlanScaffoldStartsASidewaysRow(t *testing.T) {
 			PredictedBlockChange{Pos: wet, Block: Dirt{}},
 		)
 
+		upright := Log{Wood: OakWood(), Axis: cube.Y}
+		cell, plan, ok = PlanScaffold(src, world.DefaultBlockRegistry, user, target, log, Log{Wood: OakWood()}, upright, func(cell cube.Pos) bool { return cell == wet }, opts)
+		if !ok || cell != wet {
+			t.Fatalf("wet log scaffold = %v, %v; want %v", cell, ok, wet)
+		}
+		assertPlacementChanges(t, plan.Changes,
+			PredictedBlockChange{Pos: wet, Block: Air{}, Layer: 1},
+			PredictedBlockChange{Pos: wet, Block: upright},
+		)
+
 		delete(src.liquids, wet)
 		cell, plan, ok = PlanScaffold(exactPlacementTestSource{src}, world.DefaultBlockRegistry, user, target, log, Log{Wood: OakWood()}, Dirt{}, func(cell cube.Pos) bool { return cell == wet }, opts)
 		if !ok || cell != wet {

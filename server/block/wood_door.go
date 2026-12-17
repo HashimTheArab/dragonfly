@@ -81,20 +81,30 @@ func (d WoodDoor) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *wor
 	return placed(ctx)
 }
 
-// ActivatesWithoutUsingHeldItem reports a block activation that handles the
-// click and leaves the held item alone. It currently covers wooden doors.
-func ActivatesWithoutUsingHeldItem(b world.Block, held item.Stack, sneaking bool) bool {
-	switch b.(type) {
-	case WoodDoor, *WoodDoor:
-		return CanAttemptActivation(held, sneaking)
-	default:
-		return false
+// PredictActivationWithoutUsingHeldItem returns the clicked block's resulting
+// state for an activation that handles the click and leaves the held item alone.
+func PredictActivationWithoutUsingHeldItem(b world.Block, held item.Stack, sneaking bool) (world.Block, bool) {
+	if !CanAttemptActivation(held, sneaking) {
+		return nil, false
 	}
+	switch b := b.(type) {
+	case WoodDoor:
+		return b.toggled(), true
+	case WoodTrapdoor:
+		return b.toggled(), true
+	default:
+		return nil, false
+	}
+}
+
+func (d WoodDoor) toggled() WoodDoor {
+	d.Open = !d.Open
+	return d
 }
 
 // Activate ...
 func (d WoodDoor) Activate(pos cube.Pos, _ cube.Face, tx *world.Tx, _ item.User, _ *item.UseContext) bool {
-	d.Open = !d.Open
+	d = d.toggled()
 	tx.SetBlock(pos, d, nil)
 
 	otherPos := pos.Side(cube.Face(boolByte(!d.Top)))

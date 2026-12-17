@@ -178,15 +178,16 @@ func (v *placementView) Liquid(pos cube.Pos) (world.Liquid, bool) {
 }
 
 func (v *placementView) SecondaryBlockLoaded(pos cube.Pos) (world.Block, bool) {
-	return v.readSecondaryBlock(pos, false)
+	b, loaded, _ := v.readSecondaryBlock(pos, false)
+	return b, loaded
 }
 
 func (v *placementView) secondaryBlock(pos cube.Pos) world.Block {
-	b, _ := v.readSecondaryBlock(pos, v.limits.assumeLegacySingleLayer)
+	b, _, _ := v.readSecondaryBlock(pos, v.limits.assumeLegacySingleLayer)
 	return b
 }
 
-func (v *placementView) readSecondaryBlock(pos cube.Pos, assumeLegacyEmpty bool) (world.Block, bool) {
+func (v *placementView) readSecondaryBlock(pos cube.Pos, assumeLegacyEmpty bool) (b world.Block, loaded, assumedEmpty bool) {
 	src := PlacementSource(v)
 	for {
 		staged, ok := src.(*placementView)
@@ -194,22 +195,22 @@ func (v *placementView) readSecondaryBlock(pos cube.Pos, assumeLegacyEmpty bool)
 			break
 		}
 		if b, written := PredictedBlockAt(staged.changes, pos, 1); written {
-			return b, true
+			return b, true, false
 		}
 		src = staged.src
 	}
-	b, loaded := world.SecondaryBlockFromSource(src, pos)
+	b, loaded = world.SecondaryBlockFromSource(src, pos)
 	if loaded {
-		return b, true
+		return b, true, false
 	}
 	if _, exact := src.(world.SecondaryBlockSource); assumeLegacyEmpty && !exact {
 		primary, known := src.BlockLoaded(pos)
 		if _, liquid := primary.(world.Liquid); known && liquid {
-			return nil, true
+			return nil, true, true
 		}
 	}
 	v.known = false
-	return nil, false
+	return nil, false, false
 }
 
 func (v *placementView) SetBlock(pos cube.Pos, b world.Block, opts *world.SetOpts) {
@@ -231,7 +232,7 @@ func (v *placementView) SetBlock(pos cube.Pos, b world.Block, opts *world.SetOpt
 			return
 		}
 	}
-	oldSecondary := v.secondaryBlock(pos)
+	oldSecondary, _, assumedEmpty := v.readSecondaryBlock(pos, v.limits.assumeLegacySingleLayer)
 	if _, air := oldSecondary.(Air); air {
 		oldSecondary = nil
 	}
@@ -241,7 +242,13 @@ func (v *placementView) SetBlock(pos cube.Pos, b world.Block, opts *world.SetOpt
 		v.setPrimaryBlock(pos, oldSecondary)
 		return
 	}
-	if liquid, changed := world.SecondaryLiquidChange(b, oldPrimary, oldSecondary); changed {
+	liquid, changed := world.SecondaryLiquidChange(b, oldPrimary, oldSecondary)
+	if assumedEmpty {
+		_, air := b.(Air)
+		_, displaces := world.LiquidDisplacerOf(b)
+		changed = changed || !air && !displaces
+	}
+	if changed {
 		v.setSecondaryLiquid(pos, liquid)
 	}
 	v.setPrimaryBlock(pos, b)
