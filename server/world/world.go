@@ -415,17 +415,22 @@ func (tx *Tx) setBlock(pos cube.Pos, b Block, opts *SetOpts) {
 				secondLayer = w.conf.Blocks.Air()
 				b = w.conf.Blocks.BlockByRuntimeIDOrAir(li)
 			}
-		} else if w.conf.Blocks.LiquidDisplacingBlock(rid) {
-			if w.conf.Blocks.LiquidBlock(before) {
-				l := w.conf.Blocks.BlockByRuntimeIDOrAir(before)
-				if displacer, ok := LiquidDisplacerOf(b); ok && displacer.CanDisplace(l.(Liquid)) {
-					c.SetBlock(x, y, z, 1, before)
-					secondLayer = l
+		} else {
+			previous := c.Block(x, y, z, 1)
+			next := airRID
+			if w.conf.Blocks.LiquidDisplacingBlock(rid) {
+				if displacer, ok := LiquidDisplacerOf(b); ok {
+					if w.conf.Blocks.LiquidBlock(before) && displacer.CanDisplace(w.conf.Blocks.BlockByRuntimeIDOrAir(before).(Liquid)) {
+						next = before
+					} else if w.conf.Blocks.LiquidBlock(previous) && displacer.CanDisplace(w.conf.Blocks.BlockByRuntimeIDOrAir(previous).(Liquid)) {
+						next = previous
+					}
 				}
 			}
-		} else if li := c.Block(x, y, z, 1); li != airRID {
-			c.SetBlock(x, y, z, 1, airRID)
-			secondLayer = w.conf.Blocks.Air()
+			if next != previous {
+				c.SetBlock(x, y, z, 1, next)
+				secondLayer = w.conf.Blocks.BlockByRuntimeIDOrAir(next)
+			}
 		}
 
 		if secondLayer != nil {

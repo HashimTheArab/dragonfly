@@ -368,6 +368,49 @@ func TestBlock_PlacementViewMirrorsLiquidDisplacement(t *testing.T) {
 	})
 }
 
+func TestBlock_ReplacingWaterloggedBlockChecksSecondaryLiquid(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	lichen, ok := world.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(1)})
+	if !ok {
+		t.Fatal("missing floor lichen")
+	}
+	pos := cube.Pos{0, 64, 0}
+	for _, test := range []struct {
+		name  string
+		depth int
+		keep  bool
+	}{
+		{name: "flowing water", depth: 7},
+		{name: "source water", depth: 8, keep: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			rod := EndRod{}
+			water := Water{Depth: test.depth}
+			src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{pos: rod})
+			src.liquids[pos] = water
+			view := newPlacementViewForTest(src)
+			view.SetBlock(pos, lichen, nil)
+			if got, wet := view.Liquid(pos); wet != test.keep || wet && got != water {
+				t.Errorf("predicted liquid = %v, %v; want keep = %v", got, wet, test.keep)
+			}
+
+			w := world.Config{Synchronous: true}.New()
+			defer w.Close()
+			runWorld(w, func(tx *world.Tx) {
+				tx.SetBlock(pos, rod, nil)
+				tx.SetLiquid(pos, water)
+				if got, wet := tx.Liquid(pos); !wet || got != water {
+					t.Errorf("fixture did not waterlog end rod: %v, %v", got, wet)
+				}
+				tx.SetBlock(pos, lichen, nil)
+				if got, wet := tx.Liquid(pos); wet != test.keep || wet && got != water {
+					t.Errorf("world liquid = %v, %v; want keep = %v", got, wet, test.keep)
+				}
+			})
+		})
+	}
+}
+
 func TestBlock_PlacementViewSetLiquidUsesVanillaLayer(t *testing.T) {
 	pos := cube.Pos{4, 64, 7}
 	sourceWater := Water{Still: true, Depth: 8}
