@@ -236,12 +236,26 @@ func BenchmarkExplosionReaches(b *testing.B) {
 }
 
 func TestExplosionCanBreak(t *testing.T) {
+	pos := cube.Pos{1, 2, 3}
 	for _, test := range []struct {
+		name  string
 		block world.Block
+		water bool
 		want  bool
-	}{{Glass{}, true}, {Stone{}, true}, {Obsidian{}, false}, {Bedrock{}, false}, {Air{}, false}} {
-		if got := ExplosionCanBreak(test.block, 6); got != test.want {
-			t.Errorf("%T = %t, want %t", test.block, got, test.want)
+	}{
+		{"glass", Glass{}, false, true},
+		{"stone", Stone{}, false, true},
+		{"waterlogged slab", Slab{Block: Stone{}}, true, false},
+		{"obsidian", Obsidian{}, false, false},
+		{"bedrock", Bedrock{}, false, false},
+		{"air", Air{}, false, false},
+	} {
+		src := liquidSource{blockSource{pos: test.block}, map[cube.Pos]world.Liquid{}}
+		if test.water {
+			src.liquids[pos] = Water{Depth: 8}
+		}
+		if got := ExplosionCanBreak(src, pos, 6); got != test.want {
+			t.Errorf("%s = %t, want %t", test.name, got, test.want)
 		}
 	}
 }
