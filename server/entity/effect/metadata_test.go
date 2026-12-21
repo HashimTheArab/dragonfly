@@ -80,6 +80,7 @@ func TestMetadata_LookupsPreserveImplementationAvailability(t *testing.T) {
 		{packet.EffectBadOmen, "bad_omen", "bad_omen_effect", nil},
 		{packet.EffectTrialOmen, "trial_omen", "trial_omen_effect", nil},
 		{packet.EffectRaidOmen, "raid_omen", "raid_omen_effect", nil},
+		{packet.EffectFreezing, "freezing", "freezing_effect", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			metadata, ok := MetadataByID(tc.id)

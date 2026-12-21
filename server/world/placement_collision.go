@@ -24,10 +24,11 @@ type PlacementModel []cube.BBox
 // NewPlacementModel returns the world-space model boxes of b placed at pos.
 func NewPlacementModel(src BlockSource, pos cube.Pos, b Block) PlacementModel {
 	boxes := b.Model().BBox(pos, src)
+	placed := make(PlacementModel, len(boxes))
 	for i, box := range boxes {
-		boxes[i] = box.Translate(pos.Vec3())
+		placed[i] = box.Translate(pos.Vec3())
 	}
-	return boxes
+	return placed
 }
 
 // Obstructed reports whether actor prevents the block from being placed.

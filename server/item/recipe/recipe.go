@@ -115,6 +115,7 @@ func NewSmithingTrim(base, addition, template Item, block string) SmithingTrim {
 // splash potion, or from a splash potion to a lingering potion.
 type PotionContainerChange struct {
 	recipe
+	vanilla bool
 }
 
 // NewPotionContainerChange creates a new potion container change recipe and returns it.

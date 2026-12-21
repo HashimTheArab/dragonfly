@@ -298,3 +298,12 @@ func allHoppers() (hoppers []world.Block) {
 	}
 	return hoppers
 }
+
+func (h Hopper) WithAmbientState(other world.Block) (world.Block, bool) {
+	o, ok := other.(Hopper)
+	if !ok {
+		return h, false
+	}
+	h.Powered = o.Powered
+	return h, true
+}

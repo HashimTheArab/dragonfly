@@ -1,8 +1,8 @@
 module github.com/df-mc/dragonfly
 
-go 1.26.1
+go 1.26.4
 
-replace github.com/sandertv/gophertunnel => github.com/hashimthearab/gophertunnel v1.25.3-0.20261213200717-f71f4f736537
+replace github.com/sandertv/gophertunnel => github.com/hashimthearab/gophertunnel v1.25.3-0.20261216191502-31e6522757ec
 
 require (
 	github.com/brentp/intintmap v0.0.0-20251106190759-56907b1f8479
@@ -18,6 +18,7 @@ require (
 	github.com/pion/webrtc/v5 v5.0.0-rc.5
 	github.com/sandertv/gophertunnel v1.62.0
 	github.com/segmentio/fasthash v1.0.3
+	github.com/stirante/molang-go v0.0.0-20261103083620-b3d713bb11f7
 	golang.org/x/exp v0.0.0-20260611194520-c48552f49976
 	golang.org/x/mod v0.37.0
 	golang.org/x/text v0.38.0
@@ -31,7 +32,7 @@ require (
 	github.com/df-mc/go-playfab/v2 v2.0.3 // indirect
 	github.com/df-mc/go-xsapi/v2 v2.0.4-0.20261012072832-90ce120e31cd // indirect
 	github.com/df-mc/jsonc v1.0.5 // indirect
-	github.com/go-jose/go-jose/v4 v4.1.4 // indirect
+	github.com/go-jose/go-jose/v4 v4.1.9 // indirect
 	github.com/golang/snappy v0.0.4 // indirect
 	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/nxadm/tail v1.4.11 // indirect
@@ -64,11 +65,11 @@ replace github.com/sandertv/go-raknet => github.com/hashimthearab/go-raknet v1.1
 
 replace github.com/df-mc/go-xsapi/v2 => github.com/hashimthearab/go-xsapi/v2 v2.0.0-20260629063438-188b35931d3e
 
-replace github.com/df-mc/go-nethernet => github.com/hashimthearab/go-nethernet v0.0.0-20261213200601-f020a59e8ff4
+replace github.com/df-mc/go-nethernet => github.com/hashimthearab/go-nethernet v0.0.0-20261214220222-1d6bd031943a
 
 replace github.com/pion/dtls/v4 => github.com/lunar-bedrock/dtls/v4 v4.0.3-0.20261213183133-ba62b78c9d9f
 
-replace github.com/pion/turn/v6 => github.com/lunar-bedrock/turn/v6 v6.0.0-20261213182449-0896bbe69f22
+replace github.com/pion/turn/v6 => github.com/lunar-bedrock/turn/v6 v6.0.0-20261213213509-5b27251cf78a
 
 replace github.com/pion/webrtc/v5 => github.com/lunar-bedrock/webrtc/v5 v5.0.0-20261213200412-3183ae15d5b9
 

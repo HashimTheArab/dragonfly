@@ -3,6 +3,8 @@ package creative
 import (
 	_ "embed"
 	"fmt"
+	"slices"
+	"sync"
 
 	"github.com/df-mc/dragonfly/server/internal/nbtconv"
 	// The following four imports are essential for this package: They make sure this package is loaded after
@@ -10,6 +12,7 @@ import (
 	// registered in the init function in this package.
 	_ "github.com/df-mc/dragonfly/server/block"
 	"github.com/df-mc/dragonfly/server/item"
+	"github.com/df-mc/dragonfly/server/item/potion"
 	"github.com/df-mc/dragonfly/server/world"
 	"github.com/sandertv/gophertunnel/minecraft/nbt"
 )
@@ -89,7 +92,7 @@ type creativeItemEntry struct {
 }
 
 // registerCreativeItems initialises the creative items, registering all creative items that have also been registered as
-// normal items and are present in vanilla.
+// normal items and are present in vanilla. Potions whose effects the server does not implement are left out.
 // noinspection GoUnusedFunction
 //
 //lint:ignore U1000 Function is used through compiler directives.
@@ -99,21 +102,59 @@ func registerCreativeItems() {
 		RegisterGroup(group)
 	}
 	for _, entry := range items {
-		RegisterItem(entry)
+		if !inertPotion(entry.Stack.Item()) {
+			RegisterItem(entry)
+		}
 	}
+}
+
+func readVanillaCatalog() (m struct {
+	Groups []creativeGroupEntry `nbt:"groups"`
+	Items  []creativeItemEntry  `nbt:"items"`
+}) {
+	if err := nbt.Unmarshal(creativeItemData, &m); err != nil {
+		panic(err)
+	}
+	return m
+}
+
+var vanillaIndices = sync.OnceValue(func() map[string]int {
+	items := readVanillaCatalog().Items
+	indices := make(map[string]int, len(items))
+	for i, entry := range slices.Backward(items) {
+		indices[entry.Name] = i
+	}
+	return indices
+})
+
+// VanillaItemIndex returns the first zero-based position of name in the embedded
+// creative inventory, including items without a registered Dragonfly type.
+func VanillaItemIndex(name string) (int, bool) {
+	index, ok := vanillaIndices()[name]
+	return index, ok
+}
+
+// inertPotion reports whether it holds a potion that describes effects without having any on the server.
+func inertPotion(it world.Item) bool {
+	var p potion.Potion
+	switch it := it.(type) {
+	case item.Potion:
+		p = it.Type
+	case item.SplashPotion:
+		p = it.Type
+	case item.LingeringPotion:
+		p = it.Type
+	case item.Arrow:
+		p = it.Tip
+	}
+	return p.HasUnimplementedEffects()
 }
 
 // VanillaItems returns the creative groups and items from Minecraft's embedded
 // vanilla catalog. The returned slices are independent of the registered
 // creative inventory and may be inspected without constructing a Server.
 func VanillaItems() ([]Group, []Item) {
-	var m struct {
-		Groups []creativeGroupEntry `nbt:"groups"`
-		Items  []creativeItemEntry  `nbt:"items"`
-	}
-	if err := nbt.Unmarshal(creativeItemData, &m); err != nil {
-		panic(err)
-	}
+	m := readVanillaCatalog()
 	groups := make([]Group, 0, len(m.Groups))
 	for i, group := range m.Groups {
 		name := group.Name

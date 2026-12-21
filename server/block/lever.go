@@ -112,3 +112,12 @@ func allLevers() (all []world.Block) {
 	}
 	return
 }
+
+func (l Lever) WithAmbientState(other world.Block) (world.Block, bool) {
+	o, ok := other.(Lever)
+	if !ok {
+		return l, false
+	}
+	l.Powered = o.Powered
+	return l, true
+}

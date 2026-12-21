@@ -4,6 +4,7 @@ import (
 	_ "embed"
 
 	"github.com/df-mc/dragonfly/server/item"
+	"github.com/df-mc/dragonfly/server/item/potion"
 	"github.com/df-mc/dragonfly/server/world"
 	"github.com/google/uuid"
 	"github.com/sandertv/gophertunnel/minecraft/nbt"
@@ -161,6 +162,11 @@ func registerVanilla() {
 		}})
 	}
 
+	registerVanillaPotions()
+	RegisterDynamic(NewDecoratedPotRecipe())
+}
+
+func registerVanillaPotions() {
 	var potionRecipes struct {
 		Potions          []potionRecipe                `nbt:"potions"`
 		ContainerChanges []potionContainerChangeRecipe `nbt:"container_changes"`
@@ -171,37 +177,45 @@ func registerVanilla() {
 	}
 
 	for _, r := range potionRecipes.Potions {
-		input, ok := r.Input.Item()
-		reagent, okTwo := r.Reagent.Item()
-		output, okThree := r.Output.Stack()
-		if !ok || !okTwo || !okThree {
-			// This can be expected to happen - refer to the comment above.
+		if potion.From(r.Output.Meta).HasUnimplementedEffects() {
 			continue
 		}
-
-		Register(Potion{recipe{
-			input:  []Item{input, reagent},
-			output: []item.Stack{output},
-			block:  "brewing_stand",
-		}})
+		input, inputOK := r.Input.Item()
+		reagent, reagentOK := r.Reagent.Item()
+		output, outputOK := r.Output.Stack()
+		if inputOK && reagentOK && outputOK {
+			Register(NewPotion(input, reagent, output))
+		}
 	}
 
 	for _, c := range potionRecipes.ContainerChanges {
-		input, ok := world.ItemByName(c.Input, 0)
-		reagent, okTwo := c.Reagent.Item()
-		output, okThree := world.ItemByName(c.Output, 0)
-		if !ok || !okTwo || !okThree {
-			// This can be expected to happen - refer to the comment above.
+		input, inputOK := world.ItemByName(c.Input, 0)
+		reagent, reagentOK := c.Reagent.Item()
+		output, outputOK := world.ItemByName(c.Output, 0)
+		if inputOK && reagentOK && outputOK {
+			change := NewPotionContainerChange(input, output, reagent.(item.Stack))
+			change.vanilla = true
+			Register(change)
+		}
+	}
+}
+
+func appendVanillaPotionConversions(catalog []Recipe, change PotionContainerChange) []Recipe {
+	inputBase, reagent := change.Input()[0].(item.Stack), change.Input()[1].(item.Stack)
+	inputName, _ := inputBase.Item().EncodeItem()
+	registered := index[change.Block()]
+	active, _ := registered[hashItems([]world.Item{inputBase.Item(), reagent.Item()}, false)].(PotionContainerChange)
+	if !active.vanilla {
+		return catalog
+	}
+	for _, variant := range potion.All() {
+		input, ok := world.ItemByName(inputName, int16(variant.Uint8()))
+		if !ok || registered[hashItems([]world.Item{input, reagent.Item()}, true)] != nil {
 			continue
 		}
-
-		Register(PotionContainerChange{recipe{
-			input:  []Item{item.NewStack(input, 1), reagent},
-			output: []item.Stack{item.NewStack(output, 1)},
-			block:  "brewing_stand",
-		}})
+		if out, ok := performBrewing(registered, input, reagent.Item()); ok {
+			catalog = append(catalog, NewPotion(item.NewStack(input, inputBase.Count()), reagent, out[0]))
+		}
 	}
-
-	// Register dynamic recipes
-	RegisterDynamic(NewDecoratedPotRecipe())
+	return catalog
 }
