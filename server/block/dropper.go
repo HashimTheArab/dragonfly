@@ -37,6 +37,8 @@ func (d Dropper) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *worl
 	return placed(ctx)
 }
 
+func (Dropper) OpensContainer() {}
+
 // Activate takes the click as opening the dropper does. Its inventory is not
 // implemented, so nothing opens.
 func (Dropper) Activate(cube.Pos, cube.Face, *world.Tx, item.User, *item.UseContext) bool {

@@ -34,15 +34,20 @@ type ContainerOpener interface {
 }
 
 // ContainerOpening is implemented by blocks whose activation opens a block
-// container or UI through ContainerOpener.
+// container or UI on the client.
 type ContainerOpening interface {
 	OpensContainer()
 }
 
 // OpensContainerOnUse reports whether using held on b activates its container
 // or UI. Sneaking bypasses activation only while the player holds an item.
+// Crafters and paired chest models without an implementation open theirs too.
 func OpensContainerOnUse(b world.Block, sneaking bool, held item.Stack) bool {
 	_, opens := b.(ContainerOpening)
+	if !opens {
+		name, _ := b.EncodeBlock()
+		opens = name == crafterName || IsPairedContainerName(name)
+	}
 	return opens && CanAttemptActivation(held, sneaking)
 }
 
