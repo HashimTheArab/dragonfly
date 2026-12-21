@@ -25,7 +25,7 @@ func handlePlayerAction(action int32, face int32, pos protocol.BlockPos, entityR
 		return errSelfRuntimeID
 	}
 	switch action {
-	case protocol.PlayerActionStartSleeping, protocol.PlayerActionRespawn, protocol.PlayerActionDimensionChangeDone:
+	case protocol.PlayerActionStartSleeping, protocol.PlayerActionRespawn, protocol.PlayerActionDimensionChangeDone, protocol.PlayerActionBuildDenied:
 		// Don't do anything for these actions.
 	case protocol.PlayerActionStopSleeping:
 		c.Wake()
