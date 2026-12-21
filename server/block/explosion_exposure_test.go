@@ -241,20 +241,22 @@ func TestExplosionCanBreak(t *testing.T) {
 		name  string
 		block world.Block
 		water bool
+		size  float64
 		want  bool
 	}{
-		{"glass", Glass{}, false, true},
-		{"stone", Stone{}, false, true},
-		{"waterlogged slab", Slab{Block: Stone{}}, true, false},
-		{"obsidian", Obsidian{}, false, false},
-		{"bedrock", Bedrock{}, false, false},
-		{"air", Air{}, false, false},
+		{"glass", Glass{}, false, 6, true},
+		{"stone", Stone{}, false, 6, true},
+		{"waterlogged slab", Slab{Block: Stone{}}, true, 6, false},
+		{"obsidian", Obsidian{}, false, 6, false},
+		{"bedrock", Bedrock{}, false, 6, false},
+		{"air", Air{}, false, 6, false},
+		{"open water in a huge blast", Water{Depth: 8}, true, 24, false},
 	} {
 		src := liquidSource{blockSource{pos: test.block}, map[cube.Pos]world.Liquid{}}
 		if test.water {
 			src.liquids[pos] = Water{Depth: 8}
 		}
-		if got := ExplosionCanBreak(src, pos, 6); got != test.want {
+		if got := ExplosionCanBreak(src, pos, test.size); got != test.want {
 			t.Errorf("%s = %t, want %t", test.name, got, test.want)
 		}
 	}

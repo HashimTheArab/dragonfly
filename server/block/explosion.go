@@ -234,16 +234,20 @@ func explosionForceLost(resistance float64) float64 {
 	return (resistance + 0.3) * explosionRayStep
 }
 
-// ExplosionCanBreak reports whether an explosion of the size passed can break what is at pos in src, however close it
+// ExplosionCanBreak reports whether an explosion of the size passed can break the block at pos in src, however close it
 // is. Like in Explode, the liquid in a waterlogged block shields it, which only counts if src is a world.LiquidSource.
 func ExplosionCanBreak(src world.BlockSource, pos cube.Pos, size float64) bool {
+	breakable, ok := src.Block(pos).(Breakable)
+	if !ok {
+		return false
+	}
+	resistance := breakable.BreakInfo().BlastResistance
 	if liquids, ok := src.(world.LiquidSource); ok {
 		if l, ok := liquids.Liquid(pos); ok {
-			return size*explosionMaxForce > explosionForceLost(l.BlastResistance())
+			resistance = l.BlastResistance()
 		}
 	}
-	breakable, ok := src.Block(pos).(Breakable)
-	return ok && size*explosionMaxForce > explosionForceLost(breakable.BreakInfo().BlastResistance)
+	return size*explosionMaxForce > explosionForceLost(resistance)
 }
 
 // ExplosionImpactUpperBound returns the impact with full exposure. The result
