@@ -93,7 +93,18 @@ func interceptBoxes(bbs []cube.BBox, pos cube.Pos, start, end mgl64.Vec3) (resul
 // BlockIntercept, it only reports whether an intersection exists and does not calculate the closest hit position, face,
 // or bounding box.
 func BlockIntersects(pos cube.Pos, src world.BlockSource, b world.Block, start, end mgl64.Vec3) bool {
+	return intersectsModelBoxes(b.Model(), pos, src, start, end)
+}
+
+func blockIntersects(pos cube.Pos, src world.BlockSource, b world.Block, start, end mgl64.Vec3, selection bool) bool {
 	m := b.Model()
+	if outline, ok := m.(world.SelectionModel); selection && ok {
+		return BBoxIntersects(outline.SelectionBox().Translate(pos.Vec3()), start, end)
+	}
+	return intersectsModelBoxes(m, pos, src, start, end)
+}
+
+func intersectsModelBoxes(m world.BlockModel, pos cube.Pos, src world.BlockSource, start, end mgl64.Vec3) bool {
 	switch m.(type) {
 	case model.Empty:
 		return false
