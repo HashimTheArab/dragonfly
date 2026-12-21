@@ -33,3 +33,12 @@ func (l LingeringPotion) Use(tx *world.Tx, user User, ctx *UseContext) bool {
 func (l LingeringPotion) EncodeItem() (name string, meta int16) {
 	return "minecraft:lingering_potion", int16(l.Type.Uint8())
 }
+
+// EffectDescriptions describes the effects the potion's cloud gives.
+func (l LingeringPotion) EffectDescriptions() []potion.EffectDescription {
+	descriptions := l.Type.EffectDescriptions()
+	for i := range descriptions {
+		descriptions[i].Duration /= potion.LingeringDurationDivisor
+	}
+	return descriptions
+}
