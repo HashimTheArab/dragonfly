@@ -150,3 +150,12 @@ func (d WoodDoor) PlacementItemCount() int {
 	}
 	return 1
 }
+
+func (d WoodDoor) WithAmbientState(other world.Block) (world.Block, bool) {
+	o, ok := other.(WoodDoor)
+	if !ok {
+		return d, false
+	}
+	d.Open = o.Open
+	return d, true
+}

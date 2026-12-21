@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
+	"sync"
 	"time"
 	_ "unsafe"
 
@@ -16,6 +16,7 @@ import (
 	"github.com/df-mc/dragonfly/server/player"
 	"github.com/df-mc/dragonfly/server/player/chat"
 	"github.com/df-mc/dragonfly/server/player/playerdb"
+	"github.com/df-mc/dragonfly/server/session"
 	"github.com/df-mc/dragonfly/server/world"
 	"github.com/df-mc/dragonfly/server/world/biome"
 	"github.com/df-mc/dragonfly/server/world/generator"
@@ -83,6 +84,9 @@ type Config struct {
 	// joining or quitting.
 	// ShutdownMessage is set to chat.MessageServerDisconnect if empty.
 	JoinMessage, QuitMessage, ShutdownMessage chat.Translation
+	// Chat is the chat that players on the server subscribe to and send
+	// messages to. If nil, chat.Global is used.
+	Chat *chat.Chat
 	// StatusProvider provides the server status shown to players in the server
 	// list. By default, StatusProvider will show the server name from the Name
 	// field and the current player count and maximum players.
@@ -173,6 +177,9 @@ func (conf Config) New() *Server {
 	if conf.ShutdownMessage.Zero() {
 		conf.ShutdownMessage = chat.MessageServerDisconnect
 	}
+	if conf.Chat == nil {
+		conf.Chat = chat.Global
+	}
 	if len(conf.Entities.Types()) == 0 {
 		conf.Entities = entity.DefaultRegistry
 	}
@@ -195,8 +202,11 @@ func (conf Config) New() *Server {
 
 	srv := &Server{
 		conf:     conf,
+		sessions: session.NewList(),
 		incoming: make(chan incoming),
+		closing:  make(chan struct{}),
 		p:        make(map[uuid.UUID]*onlinePlayer),
+		pending:  make(map[uuid.UUID]struct{}),
 		world:    &world.World{}, nether: &world.World{}, end: &world.World{},
 	}
 	for _, lf := range conf.Listeners {
@@ -211,8 +221,7 @@ func (conf Config) New() *Server {
 		conf.Log.Error("no listeners could be created; the server is unreachable")
 	}
 
-	creative_registerCreativeItems()
-	recipe_registerVanilla()
+	registerVanillaCatalogs()
 
 	srv.world = srv.createWorld(world.Overworld, &srv.nether, &srv.end)
 	srv.nether = srv.createWorld(world.Nether, &srv.world, &srv.end)
@@ -228,20 +237,14 @@ func (conf Config) New() *Server {
 type UserConfig struct {
 	// Network holds settings related to network aspects of the server.
 	Network struct {
-		// Address is the address on which the server should listen. Players may
-		// connect to this address in order to join.
+		// Address is the TCP address of the NetherNet HTTP signaling endpoint.
+		// Players may connect to this address in order to join. The listener
+		// serves plaintext HTTP; HTTPS should be terminated by a reverse proxy.
+		// Other transports are added programmatically through Config.Listeners.
 		Address string
-		// Transport lists the network transports listened on, "raknet" and/or
-		// "nethernet". If empty, only RakNet is used. Custom transports are added
-		// programmatically through Config.Listeners.
-		Transport []string
-		// NetherNet holds settings for the NetherNet HTTP signaling listener.
-		// See NetherNetConfig for how clients find it and how to expose it.
+		// NetherNet holds settings for the NetherNet listener. See
+		// NetherNetConfig for how clients find it and how to expose it.
 		NetherNet struct {
-			// Address is the TCP address used for NetherNet HTTP signaling. If
-			// empty, Network.Address is used. The listener serves plaintext HTTP;
-			// HTTPS should be terminated by a reverse proxy.
-			Address string
 			// KeyFile is the path to the PEM file containing the P-384 ECDSA
 			// private key used to identify this listener when clients connect
 			// over plain HTTP. If the file does not exist, a new key is generated
@@ -326,10 +329,6 @@ func (uc UserConfig) Config(log *slog.Logger) (Config, error) {
 		MaxChunkRadius:          uc.Players.MaximumChunkRadius,
 		DisableResourceBuilding: !uc.Resources.AutoBuildPack,
 	}
-	listeners, err := uc.transportListeners()
-	if err != nil {
-		return conf, err
-	}
 	if !uc.Server.DisableJoinQuitMessages {
 		conf.JoinMessage, conf.QuitMessage = chat.MessageJoin, chat.MessageQuit
 	}
@@ -349,36 +348,8 @@ func (uc UserConfig) Config(log *slog.Logger) (Config, error) {
 			return conf, fmt.Errorf("create player provider: %w", err)
 		}
 	}
-	conf.Listeners = append(conf.Listeners, listeners...)
+	conf.Listeners = append(conf.Listeners, uc.netherNetListenerFunc)
 	return conf, nil
-}
-
-// transportListeners maps the transport names in UserConfig.Network.Transport to
-// their listener functions, defaulting to RakNet when none are named. Duplicate
-// names are listened on once.
-func (uc UserConfig) transportListeners() ([]func(Config) (Listener, error), error) {
-	names := uc.Network.Transport
-	if len(names) == 0 {
-		names = []string{"raknet"}
-	}
-	var listeners []func(Config) (Listener, error)
-	seen := make(map[string]bool, len(names))
-	for _, name := range names {
-		name = strings.ToLower(strings.TrimSpace(name))
-		if seen[name] {
-			continue
-		}
-		seen[name] = true
-		switch name {
-		case "raknet":
-			listeners = append(listeners, uc.rakNetListenerFunc)
-		case "nethernet":
-			listeners = append(listeners, uc.netherNetListenerFunc)
-		default:
-			return nil, fmt.Errorf("unknown network transport %q", name)
-		}
-	}
-	return listeners, nil
 }
 
 // loadResources loads all resource packs found in a directory passed.
@@ -418,10 +389,9 @@ func loadGenerator(dim world.Dimension) world.Generator {
 func DefaultConfig() UserConfig {
 	c := UserConfig{}
 	c.Network.Address = ":19132"
-	c.Network.Transport = []string{"raknet"}
 	c.Network.NetherNet.KeyFile = "keys/server_identity_key.pem"
 	c.Network.NetherNet.Domain = "self"
-	c.Network.NetherNet.UDPPorts = "19133"
+	c.Network.NetherNet.UDPPorts = "19132"
 	c.Server.Name = "Dragonfly Server"
 	c.Server.AuthEnabled = true
 	c.World.SaveData = true
@@ -434,6 +404,14 @@ func DefaultConfig() UserConfig {
 	c.Resources.Required = false
 	return c
 }
+
+// registerVanillaCatalogs populates the process-wide vanilla creative item and
+// recipe registries once so repeated or concurrent Config.New calls do not
+// duplicate entries or race on the package globals.
+var registerVanillaCatalogs = sync.OnceFunc(func() {
+	creative_registerCreativeItems()
+	recipe_registerVanilla()
+})
 
 // noinspection ALL
 //

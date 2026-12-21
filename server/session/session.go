@@ -33,8 +33,9 @@ import (
 // Session handles incoming packets from connections and sends outgoing packets by providing a thin layer
 // of abstraction over direct packets. A Session basically 'controls' an entity.
 type Session struct {
-	conf           Config
-	once, connOnce sync.Once
+	conf                           Config
+	once, connOnce, listRemoveOnce sync.Once
+	listed, spawned                atomic.Bool
 
 	ent      *world.EntityHandle
 	conn     Conn
@@ -148,7 +149,7 @@ type Conn interface {
 }
 
 // Nop represents a no-operation session. It does not do anything when sending a packet to it.
-var Nop = &Session{conf: Config{Log: slog.New(slog.DiscardHandler)}}
+var Nop = &Session{conf: Config{Log: slog.New(slog.DiscardHandler), List: defaultSessions, Chat: chat.Global}}
 
 // selfEntityRuntimeID is the entity runtime (or unique) ID of the controllable that the session holds.
 const selfEntityRuntimeID = 1
@@ -173,6 +174,14 @@ type Config struct {
 
 	JoinMessage, QuitMessage chat.Translation
 
+	// Chat is the chat that the Session subscribes to and sends join and quit
+	// messages to. If nil, chat.Global is used.
+	Chat *chat.Chat
+
+	// List tracks active sessions that share a player list and entity lookup
+	// table. If nil, a package-level default list is used.
+	List *List
+
 	// HandleStop is called once when the Session is closed. The transaction is
 	// nil if the Controllable could not be restored to any world, such as when
 	// both its current world and respawn destination closed during teardown.
@@ -189,6 +198,12 @@ func (conf Config) New(conn Conn) *Session {
 	}
 	if conf.Log == nil {
 		conf.Log = slog.Default()
+	}
+	if conf.Chat == nil {
+		conf.Chat = chat.Global
+	}
+	if conf.List == nil {
+		conf.List = defaultSessions
 	}
 	if conf.ChunkLoadsPerTick <= 0 {
 		conf.ChunkLoadsPerTick = 4
@@ -264,12 +279,39 @@ func (s *Session) SetHandle(handle *world.EntityHandle, skin skin.Skin) {
 	s.entities[selfEntityRuntimeID] = handle
 
 	s.joinSkin = skin
-	sessions.Add(s)
+	s.list().add(s)
+	s.listed.Store(true)
+}
+
+// Chat returns the chat that the Session is subscribed to and writes messages to.
+func (s *Session) Chat() *chat.Chat {
+	if s.conf.Chat == nil {
+		return chat.Global
+	}
+	return s.conf.Chat
+}
+
+// list returns the session list that the Session belongs to.
+func (s *Session) list() *List {
+	if s.conf.List == nil {
+		return defaultSessions
+	}
+	return s.conf.List
 }
 
 // Spawn makes the Controllable passed spawn in the world.World.
 // The function passed will be called when the session stops running.
 func (s *Session) Spawn(c Controllable, tx *world.Tx) {
+	defer func() {
+		if s.spawned.Load() {
+			return
+		}
+		if s.chunkLoader != nil {
+			s.chunkLoader.Close(tx)
+		}
+		s.Chat().Unsubscribe(c)
+	}()
+
 	s.SendHealth(c.Health(), c.MaxHealth(), c.Absorption())
 	s.SendExperience(c.ExperienceLevel(), c.ExperienceProgress())
 	s.SendFood(c.Food(), 0, 0)
@@ -295,11 +337,12 @@ func (s *Session) Spawn(c Controllable, tx *world.Tx) {
 	s.sendInv(s.offHand, protocol.WindowIDOffHand)
 	s.sendInv(s.armour.Inventory(), protocol.WindowIDArmour)
 
-	chat.Global.Subscribe(c)
+	s.Chat().Subscribe(c)
 	if !s.conf.JoinMessage.Zero() {
-		chat.Global.Writet(s.conf.JoinMessage, s.conn.IdentityData().DisplayName)
+		s.Chat().Writet(s.conf.JoinMessage, s.conn.IdentityData().DisplayName)
 	}
 
+	s.spawned.Store(true)
 	go s.background()
 	go s.handlePackets()
 }
@@ -338,9 +381,9 @@ func (s *Session) close(tx *world.Tx, c Controllable) {
 	}
 
 	if !s.conf.QuitMessage.Zero() {
-		chat.Global.Writet(s.conf.QuitMessage, s.conn.IdentityData().DisplayName)
+		s.Chat().Writet(s.conf.QuitMessage, s.conn.IdentityData().DisplayName)
 	}
-	chat.Global.Unsubscribe(c)
+	s.Chat().Unsubscribe(c)
 
 	// Note: Be aware of where RemoveEntity is called. This must not be done too
 	// early.
@@ -351,19 +394,30 @@ func (s *Session) close(tx *world.Tx, c Controllable) {
 
 	// This should always be called last due to the timing of the removal of
 	// entity runtime IDs.
-	sessions.Remove(s, c)
-	s.entityMutex.Lock()
-	clear(s.entityRuntimeIDs)
-	clear(s.entities)
-	s.entityMutex.Unlock()
+	s.removeFromList(c)
+}
+
+// removeFromList removes the session from its session list at most once and
+// clears its local entity runtime ID mappings.
+func (s *Session) removeFromList(c Controllable) {
+	s.listRemoveOnce.Do(func() {
+		s.list().remove(s, c)
+		s.entityMutex.Lock()
+		clear(s.entityRuntimeIDs)
+		clear(s.entities)
+		s.entityMutex.Unlock()
+	})
 }
 
 // CloseConnection closes the underlying connection of the session so that the session ends up being closed
-// eventually.
+// eventually. If the session never spawned, it is also removed from its session list immediately.
 func (s *Session) CloseConnection() {
 	s.connOnce.Do(func() {
 		_ = s.conn.Close()
 		close(s.closeBackground)
+		if !s.spawned.Load() && s.listed.Load() {
+			s.removeFromList(nil)
+		}
 	})
 }
 

@@ -1,6 +1,7 @@
 package block
 
 import (
+	"context"
 	"testing"
 
 	"github.com/df-mc/dragonfly/server/block/cube"
@@ -84,4 +85,86 @@ func TestShulkerBoxNBTRoundTrip(t *testing.T) {
 	if name != "minecraft:bread" {
 		t.Fatalf("decoded item = %q, want %q", name, "minecraft:bread")
 	}
+}
+
+func TestShulkerBox_ActivateLidClearance(t *testing.T) {
+	pos := cube.Pos{3, 64, 3}
+	for _, test := range []struct {
+		name         string
+		facing       cube.Face
+		front, below world.Block
+		open         bool
+	}{
+		{"clear", cube.FaceUp, Air{}, nil, true},
+		{"glass", cube.FaceUp, Glass{}, nil, false},
+		{"stacked", cube.FaceUp, NewShulkerBox(), nil, false},
+		{"bottom slab", cube.FaceUp, Slab{Block: Stone{}}, nil, false},
+		{"top slab", cube.FaceUp, Slab{Block: Stone{}, Top: true}, nil, true},
+		{"side over floor", cube.FaceWest, Air{}, Stone{}, true},
+		{"side over fence", cube.FaceWest, Air{}, WoodFence{}, false},
+		{"down", cube.FaceDown, Stone{}, nil, false},
+		{"down over bottom slab", cube.FaceDown, Slab{Block: Stone{}}, nil, false},
+		{"down over top slab", cube.FaceDown, Slab{Block: Stone{}, Top: true}, nil, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			w := world.Config{Synchronous: true}.New()
+			defer w.Close()
+			if err := w.Do(func(tx *world.Tx) {
+				box := NewShulkerBox()
+				box.Facing = test.facing
+				front := pos.Side(box.Facing)
+				tx.SetBlock(pos, box, nil)
+				tx.SetBlock(front, test.front, nil)
+				if test.below != nil {
+					tx.SetBlock(front.Side(cube.FaceDown), test.below, nil)
+				}
+				u := &chestActivationUser{}
+				if !box.Activate(pos, cube.FaceNorth, tx, u, &item.UseContext{}) || u.opened != test.open {
+					t.Fatalf("opened = %v, want %v and use consumed", u.opened, test.open)
+				}
+			}).Wait(context.Background()); err != nil {
+				t.Fatalf("activate shulker box: %v", err)
+			}
+		})
+	}
+}
+
+func TestShulkerBox_CanOpenAtKeepsSharedModelBoxes(t *testing.T) {
+	pos := cube.Pos{3, 64, 3}
+	shared := sharedModel{cube.Box(0, 0, 0, 1, 1, 1)}
+	source := sharedModelSource{at: pos.Side(cube.FaceUp), b: sharedModelBlock{model: shared}}
+	for range 2 {
+		if (ShulkerBox{Facing: cube.FaceUp}).CanOpenAt(pos, source) {
+			t.Fatal("shulker box opened into a solid block")
+		}
+	}
+	if want := cube.Box(0, 0, 0, 1, 1, 1); shared[0] != want {
+		t.Fatalf("model box = %v, want %v", shared[0], want)
+	}
+}
+
+// sharedModel is a world.BlockModel that returns the same slice every time.
+type sharedModel []cube.BBox
+
+func (m sharedModel) BBox(cube.Pos, world.BlockSource) []cube.BBox        { return m }
+func (sharedModel) FaceSolid(cube.Pos, cube.Face, world.BlockSource) bool { return true }
+
+type sharedModelBlock struct {
+	Stone
+	model sharedModel
+}
+
+func (b sharedModelBlock) Model() world.BlockModel { return b.model }
+
+// sharedModelSource is a world.BlockSource holding a single block.
+type sharedModelSource struct {
+	at cube.Pos
+	b  world.Block
+}
+
+func (s sharedModelSource) Block(pos cube.Pos) world.Block {
+	if pos == s.at {
+		return s.b
+	}
+	return Air{}
 }

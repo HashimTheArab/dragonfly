@@ -200,3 +200,12 @@ func allBarrels() (b []world.Block) {
 	}
 	return
 }
+
+func (b Barrel) WithAmbientState(other world.Block) (world.Block, bool) {
+	o, ok := other.(Barrel)
+	if !ok {
+		return b, false
+	}
+	b.Open = o.Open
+	return b, true
+}

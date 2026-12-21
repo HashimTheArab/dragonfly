@@ -107,3 +107,12 @@ func (d IronDoor) PlacementItemCount() int {
 	}
 	return 1
 }
+
+func (d IronDoor) WithAmbientState(other world.Block) (world.Block, bool) {
+	o, ok := other.(IronDoor)
+	if !ok {
+		return d, false
+	}
+	d.Open = o.Open
+	return d, true
+}
