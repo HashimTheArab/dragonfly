@@ -159,7 +159,7 @@ func TestSnowLayer_CollisionAndSelection(t *testing.T) {
 			t.Errorf("snow %+v outline = %v, want %v", layer, got, want)
 		}
 		start, end := mgl64.Vec3{0.5, 2, 0.5}, mgl64.Vec3{0.5, -1, 0.5}
-		if _, hit := trace.BlockIntercept(pos, nil, b, start, end); hit != (layer.Height > 0) {
+		if _, hit := trace.BlockCollisionIntercept(pos, nil, b, start, end); hit != (layer.Height > 0) {
 			t.Errorf("snow %+v collision ray hit = %v", layer, hit)
 		}
 		if hit, ok := trace.BlockSelectionIntercept(pos, nil, b, start, end); !ok || hit.Position().Y() != want.Max().Y() {
@@ -184,7 +184,7 @@ func TestGlowLichen_SelectionReachAndCollision(t *testing.T) {
 	if !ok || hit.Face() != cube.FaceUp || hit.Position().Y() != 63+1.0/16 {
 		t.Fatalf("selection hit = %v, %v; want the lichen surface", hit, ok)
 	}
-	if _, ok := trace.BlockIntercept(pos, nil, lichen, near, near.Add(down)); ok {
+	if _, ok := trace.BlockCollisionIntercept(pos, nil, lichen, near, near.Add(down)); ok {
 		t.Fatal("collision ray hit the lichen")
 	}
 }

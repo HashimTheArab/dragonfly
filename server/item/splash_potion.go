@@ -49,3 +49,8 @@ func throwableOffset(r cube.Rotation) cube.Rotation {
 func (s SplashPotion) EncodeItem() (name string, meta int16) {
 	return "minecraft:splash_potion", int16(s.Type.Uint8())
 }
+
+// EffectDescriptions describes the effects the potion gives.
+func (s SplashPotion) EffectDescriptions() []potion.EffectDescription {
+	return s.Type.EffectDescriptions()
+}
