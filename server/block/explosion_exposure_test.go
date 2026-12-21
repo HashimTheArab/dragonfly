@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/df-mc/dragonfly/server/block/cube"
+	"github.com/df-mc/dragonfly/server/block/model"
 	"github.com/df-mc/dragonfly/server/world"
 	"github.com/go-gl/mathgl/mgl64"
 )
@@ -179,5 +180,68 @@ func TestExplosionReaches_StopsAtFirstClearRay(t *testing.T) {
 	ExplosionConfig{}.Exposure(exposure, origin, box)
 	if len(reaches) == 0 || len(reaches) >= len(exposure) {
 		t.Fatalf("Reaches read %d blocks, want fewer than the %d of Exposure", len(reaches), len(exposure))
+	}
+}
+
+// tracedStone is stone whose model Exposure does not know to be full, so every ray to it is traced.
+type tracedStone struct{ Stone }
+
+type tracedModel struct{ model.Solid }
+
+func (tracedStone) Model() world.BlockModel { return tracedModel{} }
+
+// TestExposure_CoverMatchesTracingEveryRay checks that skipping the trace of a ray behind a block that stopped another
+// changes no exposure.
+func TestExposure_CoverMatchesTracingEveryRay(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	partial := 0
+	for range 5000 {
+		quick, traced := blockSource{}, blockSource{}
+		for range 250 {
+			pos := cube.Pos{r.IntN(14) - 7, r.IntN(6) - 2, r.IntN(14) - 7}
+			quick[pos], traced[pos] = Stone{}, tracedStone{}
+		}
+		origin := mgl64.Vec3{float64(r.IntN(3)) / 2, float64(r.IntN(3)) / 2, float64(r.IntN(3)) / 2}
+		box := cube.Box(-.3, 0, -.3, .3, 1.8, .3).Translate(mgl64.Vec3{r.Float64()*14 - 7, float64(r.IntN(3) - 1), r.Float64()*14 - 7})
+		want := ExplosionConfig{}.Exposure(traced, origin, box)
+		if got := (ExplosionConfig{}).Exposure(quick, origin, box); got != want {
+			t.Fatalf("exposure of %v from %v = %v, want %v", box, origin, got, want)
+		}
+		if want > 0 && want < 1 {
+			partial++
+		}
+	}
+	if partial < 500 {
+		t.Fatalf("only %d boxes are partly covered, want many", partial)
+	}
+}
+
+// BenchmarkExplosionReaches measures a player in the open and one behind a wall, where no ray gets through.
+func BenchmarkExplosionReaches(b *testing.B) {
+	origin, pos := mgl64.Vec3{.5, 1, .5}, mgl64.Vec3{4.5, 1, .5}
+	box := cube.Box(-.3, 0, -.3, .3, 1.8, .3).Translate(pos)
+	walled := blockSource{}
+	for y := 0; y <= 4; y++ {
+		for z := -2; z <= 2; z++ {
+			walled[cube.Pos{3, y, z}] = Obsidian{}
+		}
+	}
+	for name, src := range map[string]blockSource{"open": {}, "covered": walled} {
+		b.Run(name, func(b *testing.B) {
+			for b.Loop() {
+				ExplosionConfig{}.Reaches(src, origin, 6, pos, box)
+			}
+		})
+	}
+}
+
+func TestExplosionCanBreak(t *testing.T) {
+	for _, test := range []struct {
+		block world.Block
+		want  bool
+	}{{Glass{}, true}, {Stone{}, true}, {Obsidian{}, false}, {Bedrock{}, false}, {Air{}, false}} {
+		if got := ExplosionCanBreak(test.block, 6); got != test.want {
+			t.Errorf("%T = %t, want %t", test.block, got, test.want)
+		}
 	}
 }

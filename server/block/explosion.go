@@ -3,10 +3,12 @@ package block
 import (
 	"math"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/df-mc/dragonfly/server/block/cube/trace"
+	"github.com/df-mc/dragonfly/server/block/model"
 	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/world"
 	"github.com/df-mc/dragonfly/server/world/particle"
@@ -63,6 +65,13 @@ const (
 	explosionBlockAffected
 )
 
+const (
+	// explosionMinForce and explosionMaxForce bound the blast force a ray starts with, per unit of explosion size.
+	explosionMinForce, explosionMaxForce = 0.7, 1.3
+	// explosionRayStep is the distance a ray moves before it loses force again.
+	explosionRayStep = 0.3
+)
+
 // rays ...
 var rays = make([]mgl64.Vec3, 0, 1352)
 
@@ -74,7 +83,7 @@ func init() {
 				if x != 0 && x != 15 && y != 0 && y != 15 && z != 0 && z != 15 {
 					continue
 				}
-				rays = append(rays, mgl64.Vec3{x/15*2 - 1, y/15*2 - 1, z/15*2 - 1}.Normalize().Mul(0.3))
+				rays = append(rays, mgl64.Vec3{x/15*2 - 1, y/15*2 - 1, z/15*2 - 1}.Normalize().Mul(explosionRayStep))
 			}
 		}
 	}
@@ -127,7 +136,7 @@ func (c ExplosionConfig) Explode(tx *world.Tx, src world.ExplosionSource) {
 	blockCache := make(map[cube.Pos]explosionBlockInfo, estimatedBlocks)
 	for _, ray := range rays {
 		pos := explosionPos
-		for blastForce := size * (0.7 + r.Float64()*0.6); blastForce > 0.0; blastForce -= 0.225 {
+		for blastForce := size * (explosionMinForce + r.Float64()*(explosionMaxForce-explosionMinForce)); blastForce > 0.0; blastForce -= 0.225 {
 			current := cube.PosFromVec3(pos)
 			info, ok := blockCache[current]
 			if !ok {
@@ -151,7 +160,7 @@ func (c ExplosionConfig) Explode(tx *world.Tx, src world.ExplosionSource) {
 			pos = pos.Add(ray)
 			// Air offers no resistance to the ray, only blocks and liquids reduce its force beyond the step decay.
 			if info.flags&explosionBlockResists != 0 {
-				blastForce -= (info.resistance + 0.3) * 0.3
+				blastForce -= explosionForceLost(info.resistance)
 			}
 			if blastForce > 0 && info.flags&explosionBlockAffected == 0 {
 				info.flags |= explosionBlockAffected
@@ -220,6 +229,17 @@ func (c ExplosionConfig) Explode(tx *world.Tx, src world.ExplosionSource) {
 	tx.PlaySound(explosionPos, c.Sound)
 }
 
+// explosionForceLost is the blast force a ray loses on each step through a block with the blast resistance passed.
+func explosionForceLost(resistance float64) float64 {
+	return (resistance + 0.3) * explosionRayStep
+}
+
+// ExplosionCanBreak reports whether an explosion of the size passed can break b, however close it is.
+func ExplosionCanBreak(b world.Block, size float64) bool {
+	breakable, ok := b.(Breakable)
+	return ok && size*explosionMaxForce > explosionForceLost(breakable.BreakInfo().BlastResistance)
+}
+
 // ExplosionImpactUpperBound returns the impact with full exposure. The result
 // bounds Impact without reading any blocks, making it useful before expensive
 // exposure checks.
@@ -285,6 +305,10 @@ func (c ExplosionConfig) exposure(src world.BlockSource, origin mgl64.Vec3, box 
 		block  world.Block
 		liquid bool
 	}
+	// A block that stops one ray likely stops others, which then need no trace. Each box is just inside its block, so
+	// that a trace of any ray through it is certain to visit the block.
+	var covers [4]cube.BBox
+	var covered int
 	var checks, misses float64
 	for x := 0.0; x <= 1.0; x += step[0] {
 		for z := 0.0; z <= 1.0; z += step[2] {
@@ -304,6 +328,12 @@ func (c ExplosionConfig) exposure(src world.BlockSource, origin mgl64.Vec3, box 
 					continue
 				}
 
+				if slices.ContainsFunc(covers[:min(covered, len(covers))], func(cover cube.BBox) bool {
+					return trace.BBoxIntersects(cover, origin, point)
+				}) {
+					continue
+				}
+
 				var collided bool
 				trace.TraverseBlocks(origin, point, func(pos cube.Pos) (cont bool) {
 					cell := &cells[pos[0]&3|pos[1]&3<<2|pos[2]&3<<4]
@@ -317,6 +347,10 @@ func (c ExplosionConfig) exposure(src world.BlockSource, origin mgl64.Vec3, box 
 						}
 					}
 					collided = cell.liquid || trace.BlockIntersects(pos, src, cell.block, origin, point)
+					if collided && (cell.liquid || isFull(cell.block)) {
+						covers[covered%len(covers)] = cube.Box(0, 0, 0, 1, 1, 1).Grow(-1e-6).Translate(pos.Vec3())
+						covered++
+					}
 					return !collided
 				})
 
@@ -330,6 +364,12 @@ func (c ExplosionConfig) exposure(src world.BlockSource, origin mgl64.Vec3, box 
 		return 0.0
 	}
 	return misses / checks
+}
+
+// isFull reports whether b fills its whole cell.
+func isFull(b world.Block) bool {
+	_, full := b.Model().(model.Solid)
+	return full
 }
 
 // lerp returns the linear interpolation between a and b at t.
