@@ -123,7 +123,7 @@ func TestDecodeResolvedStack_EmptyNBTPolicy(t *testing.T) {
 		decodedName string
 		decodedMeta int16
 	}{
-		{name: "bed", resolved: block.Bed{Colour: item.ColourRed()}, decodedName: "minecraft:bed"},
+		{name: "bed", resolved: block.Bed{Colour: item.ColourRed()}, decodedName: "minecraft:bed", decodedMeta: 14},
 		{name: "skull", resolved: block.Skull{Type: block.ZombieHead()}, decodedName: "minecraft:skeleton_skull"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

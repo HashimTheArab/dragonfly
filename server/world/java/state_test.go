@@ -7,7 +7,8 @@ import (
 	"strconv"
 	"testing"
 
-	_ "github.com/df-mc/dragonfly/server/block"
+	"github.com/df-mc/dragonfly/server/block"
+	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/world"
 )
 
@@ -43,6 +44,26 @@ func TestResolve(t *testing.T) {
 		}
 		if _, err = Resolve(world.DefaultBlockRegistry, state); err == nil {
 			t.Errorf("accepted unsupported %s", input)
+		}
+	}
+}
+
+// TestResolveColour keeps the colours Bedrock holds in block entities.
+func TestResolveColour(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	for _, colour := range item.Colours() {
+		for kind, want := range map[string]world.Block{
+			"bed":         block.Bed{Colour: colour},
+			"banner":      block.Banner{Colour: colour},
+			"wall_banner": block.Banner{Colour: colour},
+		} {
+			state, err := Resolve(world.DefaultBlockRegistry, State{Name: "minecraft:" + colour.String() + "_" + kind})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b, ok := world.ResolveBlockState(world.DefaultBlockRegistry, state); !ok || !world.SamePlacedVariant(want, b) {
+				t.Errorf("%v %s resolved to %#v", colour, kind, b)
+			}
 		}
 	}
 }
@@ -83,6 +104,11 @@ func TestLegacy(t *testing.T) {
 	}
 	if got.Name != "minecraft:red_wool" {
 		t.Fatalf("legacy red wool = %+v", got)
+	}
+	for _, id := range []uint16{26, 176} {
+		if got, err := Legacy(world.DefaultBlockRegistry, id, 0); err != nil || got.BlockEntity != nil {
+			t.Fatalf("legacy block %d = %+v, %v, want no made-up colour", id, got, err)
+		}
 	}
 	if _, err := Legacy(world.DefaultBlockRegistry, 256, 0); err == nil {
 		t.Fatal("accepted unmapped extended ID")
