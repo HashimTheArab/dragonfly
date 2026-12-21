@@ -119,3 +119,12 @@ func allPressurePlates() (plates []world.Block) {
 	}
 	return
 }
+
+func (p PressurePlate) WithAmbientState(other world.Block) (world.Block, bool) {
+	o, ok := other.(PressurePlate)
+	if !ok {
+		return p, false
+	}
+	p.RedstoneSignal = o.RedstoneSignal
+	return p, true
+}

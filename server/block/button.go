@@ -162,3 +162,12 @@ func allButtons() (buttons []world.Block) {
 	}
 	return
 }
+
+func (b Button) WithAmbientState(other world.Block) (world.Block, bool) {
+	o, ok := other.(Button)
+	if !ok {
+		return b, false
+	}
+	b.Pressed = o.Pressed
+	return b, true
+}
