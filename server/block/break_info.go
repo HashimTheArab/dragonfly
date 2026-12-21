@@ -227,6 +227,9 @@ type BreakInfo struct {
 	// unavailable; a non-nil empty slice means the block produces no items.
 	// This metadata is currently available for Replantable plants.
 	PossibleDrops []world.Item
+	// MaxDrops returns the most of each item Drops can produce with the supplied enchantments.
+	// It does not draw random counts. A nil function means bounds are unavailable.
+	MaxDrops func(enchantments []item.Enchantment) []item.Stack
 	// BreakHandler is called after the block has broken.
 	BreakHandler func(pos cube.Pos, w *world.Tx, u item.User)
 	// XPDrops is the range of XP a block can drop when broken.
@@ -415,21 +418,10 @@ func fortuneOreCount(base int, enchantments []item.Enchantment) int {
 // fortuneDiscreteCount computes the drop count for a block with a discrete uniform distribution. A drop count is
 // chosen with equal likelihood between min and max. Every level of Fortune will increase the max by one. The final
 // drop count is then limited by the cap count.
-func fortuneDiscreteCount(minCount, maxCount, capCount int, enchantments []item.Enchantment) int {
+func fortuneDiscreteCount(minCount, maxCount, capCount int, enchantments []item.Enchantment, roll func(int) int) int {
 	fortune := fortuneLevel(enchantments)
 	maxWithFortune := maxCount + fortune
-	return min(capCount, rand.IntN(maxWithFortune-minCount+1)+minCount)
-}
-
-// fortuneBinomial computes the binomial distribution B(n=attempts, p=8/15) for crop seed drops.
-func fortuneBinomial(attempts int) int {
-	count := 0
-	for range attempts {
-		if rand.IntN(15) < 8 {
-			count++
-		}
-	}
-	return count
+	return min(capCount, roll(maxWithFortune-minCount+1)+minCount)
 }
 
 // oreDrops returns a drop function for ores that drop a single item, such as diamond. Silk touch tools will
@@ -467,7 +459,7 @@ func discreteDrops(drop, block world.Item, minCount, maxCount, capCount int) fun
 		if hasSilkTouch(enchantments) {
 			return []item.Stack{item.NewStack(block, 1)}
 		}
-		return []item.Stack{item.NewStack(drop, fortuneDiscreteCount(minCount, maxCount, capCount, enchantments))}
+		return []item.Stack{item.NewStack(drop, fortuneDiscreteCount(minCount, maxCount, capCount, enchantments, rand.IntN))}
 	}
 }
 
