@@ -54,11 +54,11 @@ func (n NetherWart) NeighbourUpdateTick(pos, _ cube.Pos, tx *world.Tx) {
 
 // BreakInfo ...
 func (n NetherWart) BreakInfo() BreakInfo {
-	return cropBreakInfo(0, hoeEffective, cropDrop{item: n, count: func(enchantments []item.Enchantment) int {
+	return cropBreakInfo(0, hoeEffective, cropDrop{item: n, count: func(enchantments []item.Enchantment, roll func(int) int) int {
 		if n.Age < 3 {
 			return 1
 		}
-		return fortuneDiscreteCount(2, 4, 7, enchantments)
+		return fortuneDiscreteCount(2, 4, 7, enchantments, roll)
 	}})
 }
 
