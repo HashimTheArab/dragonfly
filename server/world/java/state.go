@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/df-mc/dragonfly/server/block"
+	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/world"
 	"github.com/df-mc/dragonfly/server/world/chunk"
 )
@@ -175,15 +177,35 @@ func Resolve(registry world.BlockRegistry, state State) (world.BlockState, error
 		}
 	}
 	const sourceVersion = 1<<24 | 26<<16 | 30<<8
-	block, ok := world.ResolveBlockState(registry, world.BlockState{Name: bedrock.Name, Properties: values, Version: sourceVersion})
+	b, ok := world.ResolveBlockState(registry, world.BlockState{Name: bedrock.Name, Properties: values, Version: sourceVersion})
 	if !ok {
 		return world.BlockState{}, fmt.Errorf("%w: mapped state %s is unavailable in the Bedrock registry", ErrUnsupported, state)
 	}
-	name, resolved := block.EncodeBlock()
-	return world.BlockState{Name: name, Properties: maps.Clone(resolved), Version: chunk.CurrentBlockVersion}, nil
+	name, resolved := b.EncodeBlock()
+	return world.BlockState{Name: name, Properties: maps.Clone(resolved), Version: chunk.CurrentBlockVersion, BlockEntity: colourData(state.Name, b)}, nil
 }
 
-// Legacy resolves the numeric ID and metadata used by pre-flattening Java worlds.
+// colourData returns the block entity data of b in the colour a Java bed or
+// banner is named after, which Bedrock keeps out of the block state.
+func colourData(name string, b world.Block) map[string]any {
+	for _, colour := range item.Colours() {
+		if !strings.HasPrefix(name, "minecraft:"+colour.String()+"_") {
+			continue
+		}
+		switch b := b.(type) {
+		case block.Bed:
+			b.Colour = colour
+			return b.VariantNBT()
+		case block.Banner:
+			b.Colour = colour
+			return b.VariantNBT()
+		}
+	}
+	return nil
+}
+
+// Legacy resolves the numeric ID and metadata used by pre-flattening Java worlds. These name no bed or
+// banner colour, which a tile entity holds, so the state returned for one has no block entity data.
 func Legacy(registry world.BlockRegistry, id uint16, metadata uint8) (world.BlockState, error) {
 	data, err := loadMapping()
 	if err != nil {
@@ -197,7 +219,9 @@ func Legacy(registry world.BlockRegistry, id uint16, metadata uint8) (world.Bloc
 	if err != nil {
 		return world.BlockState{}, err
 	}
-	return Resolve(registry, state)
+	resolved, err := Resolve(registry, state)
+	resolved.BlockEntity = nil
+	return resolved, err
 }
 
 // upgradeProperties rewrites property values from Java versions older than the

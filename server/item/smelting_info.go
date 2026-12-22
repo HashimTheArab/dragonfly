@@ -65,18 +65,6 @@ type FuelInfo struct {
 	Residue Stack
 }
 
-// SmeltDuration is the time a furnace takes to smelt one item. Blast furnaces and smokers take half as long and burn
-// fuel twice as fast, so a piece of fuel smelts the same number of items in each of them.
-const SmeltDuration = time.Second * 10
-
-// Needed returns how many pieces of the fuel it takes to smelt count items, or 0 if it does not burn.
-func (f FuelInfo) Needed(count int) int {
-	if f.Duration <= 0 {
-		return 0
-	}
-	return int((time.Duration(count)*SmeltDuration + f.Duration - 1) / f.Duration)
-}
-
 // WithResidue returns a new FuelInfo with a residue.
 func (f FuelInfo) WithResidue(residue Stack) FuelInfo {
 	f.Residue = residue

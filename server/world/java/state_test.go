@@ -7,7 +7,8 @@ import (
 	"strconv"
 	"testing"
 
-	_ "github.com/df-mc/dragonfly/server/block"
+	"github.com/df-mc/dragonfly/server/block"
+	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/world"
 )
 
@@ -43,6 +44,26 @@ func TestResolve(t *testing.T) {
 		}
 		if _, err = Resolve(world.DefaultBlockRegistry, state); err == nil {
 			t.Errorf("accepted unsupported %s", input)
+		}
+	}
+}
+
+// TestResolveColour keeps the colours Bedrock holds in block entities.
+func TestResolveColour(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	for _, colour := range item.Colours() {
+		for kind, want := range map[string]world.Block{
+			"bed":         block.Bed{Colour: colour},
+			"banner":      block.Banner{Colour: colour},
+			"wall_banner": block.Banner{Colour: colour},
+		} {
+			state, err := Resolve(world.DefaultBlockRegistry, State{Name: "minecraft:" + colour.String() + "_" + kind})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b, ok := world.ResolveBlockState(world.DefaultBlockRegistry, state); !ok || !world.SamePlacedVariant(want, b) {
+				t.Errorf("%v %s resolved to %#v", colour, kind, b)
+			}
 		}
 	}
 }
@@ -84,8 +105,40 @@ func TestLegacy(t *testing.T) {
 	if got.Name != "minecraft:red_wool" {
 		t.Fatalf("legacy red wool = %+v", got)
 	}
+	for _, id := range []uint16{26, 176} {
+		if got, err := Legacy(world.DefaultBlockRegistry, id, 0); err != nil || got.BlockEntity != nil {
+			t.Fatalf("legacy block %d = %+v, %v, want no made-up colour", id, got, err)
+		}
+	}
 	if _, err := Legacy(world.DefaultBlockRegistry, 256, 0); err == nil {
 		t.Fatal("accepted unmapped extended ID")
+	}
+}
+
+// TestLegacy_ReadsUnsavedMetadataLikeOldJava resolves metadata that worlds never
+// saved but schematic tools wrote, the way old Java's getStateFromMeta read it.
+func TestLegacy_ReadsUnsavedMetadataLikeOldJava(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	for _, test := range []struct {
+		id         uint16
+		meta, want uint8
+	}{
+		{54, 0, 2}, {54, 1, 2}, {54, 9, 3}, {146, 0, 2}, {130, 1, 2},
+		{61, 0, 2}, {62, 0, 2}, {65, 0, 2}, {68, 1, 2}, {177, 0, 2}, {177, 11, 5},
+		{50, 0, 5}, {50, 6, 5}, {75, 0, 5}, {76, 15, 5},
+		{90, 0, 1}, {90, 6, 2},
+	} {
+		got, err := Legacy(world.DefaultBlockRegistry, test.id, test.meta)
+		if err != nil {
+			t.Fatalf("%d:%d: %v", test.id, test.meta, err)
+		}
+		want, err := Legacy(world.DefaultBlockRegistry, test.id, test.want)
+		if err != nil {
+			t.Fatalf("%d:%d: %v", test.id, test.want, err)
+		}
+		if got.Name != want.Name || !maps.Equal(got.Properties, want.Properties) {
+			t.Errorf("%d:%d = %+v, want %d:%d = %+v", test.id, test.meta, got, test.id, test.want, want)
+		}
 	}
 }
 

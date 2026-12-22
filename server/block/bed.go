@@ -3,7 +3,6 @@ package block
 import (
 	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/df-mc/dragonfly/server/block/model"
-	"github.com/df-mc/dragonfly/server/internal/nbtconv"
 	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/player/chat"
 	"github.com/df-mc/dragonfly/server/world"
@@ -254,12 +253,22 @@ func (b Bed) EncodeNBT() map[string]interface{} {
 	}
 }
 
+// VariantNBT returns the block entity data that holds the bed's colour.
+func (b Bed) VariantNBT() map[string]any { return b.EncodeNBT() }
+
 // DecodeNBT ...
 func (b Bed) DecodeNBT(data map[string]interface{}) interface{} {
-	if c := int(nbtconv.Uint8(data, "color")); c < len(item.Colours()) {
-		b.Colour = item.Colours()[c]
+	// Bed items may leave the colour to their metadata.
+	if b.RecordsVariant(data) {
+		b.Colour = item.Colours()[data["color"].(uint8)]
 	}
 	return b
+}
+
+// RecordsVariant reports whether data holds a valid bed colour.
+func (Bed) RecordsVariant(data map[string]any) bool {
+	c, ok := data["color"].(uint8)
+	return ok && int(c) < len(item.Colours())
 }
 
 // head returns the head side of the bed. If neither side is a head side, the third return value is false.
@@ -333,7 +342,7 @@ func (b Bed) SafeSpawn(pos cube.Pos, tx *world.Tx) (cube.Pos, bool) {
 	for _, offset := range bedOffsets[b.Facing.Face()] {
 		offsetPos := heelPos.Add(offset)
 
-		if _, solidBlock := tx.Block(offsetPos).Model().(model.Solid); solidBlock {
+		if model.IsSolid(tx.Block(offsetPos).Model()) {
 			if diffuser, ok := tx.Block(offsetPos).(LightDiffuser); !ok || diffuser.LightDiffusionLevel() != 0 {
 				continue
 			}

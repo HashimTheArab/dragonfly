@@ -8,7 +8,6 @@ import (
 	"github.com/df-mc/dragonfly/server/world/sound"
 	"github.com/go-gl/mathgl/mgl64"
 	"math/rand/v2"
-	"time"
 )
 
 // Furnace is a utility block used for the smelting of blocks and items.
@@ -42,7 +41,7 @@ func (f Furnace) Tick(_ int64, pos cube.Pos, tx *world.Tx) {
 	if f.Lit && rand.Float64() <= 0.016 { // Every three or so seconds.
 		tx.PlaySound(pos.Vec3Centre(), sound.FurnaceCrackle{})
 	}
-	if lit := f.tickSmelting(item.SmeltDuration, time.Millisecond*100, f.Lit, f.Smelts); f.Lit != lit {
+	if lit := f.tickSmelting(f.CookDuration(), f.Lit, f.Smelts); f.Lit != lit {
 		f.Lit = lit
 		tx.SetBlock(pos, f, nil)
 	}
