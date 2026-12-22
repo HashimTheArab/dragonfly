@@ -42,6 +42,11 @@ func (soulSpeed) CompatibleWithEnchantment(item.EnchantmentType) bool {
 	return true
 }
 
+// Tradeable always returns false: the enchantment only comes from bartering and bastion remnants.
+func (soulSpeed) Tradeable() bool {
+	return false
+}
+
 // CompatibleWithItem ...
 func (soulSpeed) CompatibleWithItem(i world.Item) bool {
 	b, ok := i.(item.BootsType)

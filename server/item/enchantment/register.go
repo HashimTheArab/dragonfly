@@ -47,4 +47,8 @@ func init() {
 	item.RegisterEnchantment(35, QuickCharge)
 	item.RegisterEnchantment(36, SoulSpeed)
 	item.RegisterEnchantment(37, SwiftSneak)
+	// TODO: (38) Wind Burst.
+	// TODO: (39) Density.
+	// TODO: (40) Breach.
+	// TODO: (41) Lunge.
 }
