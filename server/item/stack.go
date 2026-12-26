@@ -20,8 +20,9 @@ type Stack struct {
 	id        int32
 	previewID *atomic.Int32
 
-	item  world.Item
-	count int
+	item              world.Item
+	previewItemSource world.Item
+	count             int
 
 	customName string
 	lore       []string
@@ -213,7 +214,15 @@ func (s Stack) AttackDamage() float64 {
 func (s Stack) WithCustomName(a ...any) Stack {
 	s.customName = format(a)
 	if nameable, ok := s.Item().(nameable); ok {
-		s.item = nameable.WithName(a...)
+		named := nameable.WithName(a...)
+		changed := (s.previewItemSource != nil || s.previewID != nil) && !identicalItem(s.item, named)
+		s.item = named
+		if changed {
+			s.previewItemSource = nil
+			if s.previewID != nil {
+				s = make(previewCopies).stackItem(s)
+			}
+		}
 	}
 	return s
 }
@@ -412,11 +421,21 @@ func (s Stack) Preview(t world.Item, count int) Stack {
 	copies := make(previewCopies)
 	s.count = max(0, count)
 	if t != nil {
-		s = s.copyPropertiesTo(Stack{item: copies.item(t), count: s.count})
+		target := copies.stackItem(Stack{item: t, count: s.count, previewID: new(atomic.Int32)})
+		s = s.copyPropertiesTo(target)
 	} else {
-		s.item = copies.item(s.item)
+		s = copies.stackItem(s)
 	}
 	return copies.stackData(s)
+}
+
+func (copies previewCopies) stackItem(s Stack) Stack {
+	source := s.item
+	s.item = copies.item(source)
+	if s.previewItemSource == nil && reflect.ValueOf(source).Comparable() && source != s.item {
+		s.previewItemSource = source
+	}
+	return s
 }
 
 func (copies previewCopies) stackData(s Stack) Stack {
@@ -471,8 +490,7 @@ func (copies previewCopies) value(src reflect.Value) reflect.Value {
 	if src.Kind() != reflect.Interface && src.CanInterface() {
 		switch value := src.Interface().(type) {
 		case Stack:
-			value.item = copies.item(value.item)
-			return reflect.ValueOf(copies.stackData(value))
+			return reflect.ValueOf(copies.stackData(copies.stackItem(value)))
 		case interface{ CloneForPreview() world.Item }:
 			dst := reflect.ValueOf(value.CloneForPreview())
 			if dst.IsValid() && dst.Type() == src.Type() {
@@ -499,7 +517,7 @@ func (copies previewCopies) value(src reflect.Value) reflect.Value {
 		dst := reflect.MakeMapWithSize(src.Type(), src.Len())
 		copies[ref] = dst
 		for entry := src.MapRange(); entry.Next(); {
-			dst.SetMapIndex(entry.Key(), copies.value(entry.Value()))
+			dst.SetMapIndex(copies.value(entry.Key()), copies.value(entry.Value()))
 		}
 		return dst
 	case reflect.Slice:
@@ -536,6 +554,35 @@ func (copies previewCopies) value(src reflect.Value) reflect.Value {
 		}
 	}
 	return src
+}
+
+// SameItem reports Go item equality, retaining the identity of items detached
+// by Preview as long as they still encode the same item type.
+func (s Stack) SameItem(other Stack) bool {
+	a, b := s.Item(), other.Item()
+	if a == nil || b == nil {
+		return false
+	}
+	if identicalItem(a, b) {
+		return true
+	}
+	sourceA, sourceB := a, b
+	if s.previewItemSource != nil {
+		sourceA = s.previewItemSource
+	}
+	if other.previewItemSource != nil {
+		sourceB = other.previewItemSource
+	}
+	if !identicalItem(sourceA, sourceB) {
+		return false
+	}
+	name, meta := a.EncodeItem()
+	otherName, otherMeta := b.EncodeItem()
+	return name == otherName && meta == otherMeta
+}
+
+func identicalItem(a, b world.Item) bool {
+	return reflect.ValueOf(a).Comparable() && a == b
 }
 
 func (s Stack) copyPropertiesTo(cp Stack) Stack {

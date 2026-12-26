@@ -3,7 +3,6 @@ package session
 import (
 	"fmt"
 	"math/rand/v2"
-	"reflect"
 
 	"github.com/df-mc/dragonfly/server/block"
 	"github.com/df-mc/dragonfly/server/item"
@@ -119,7 +118,7 @@ func AnvilResult(input, material item.Stack, filterStrings []string, filterIndex
 			// Ensure that the input item is repairable, or the material item is an enchanted book. If not, this is an
 			// invalid scenario, and we should return an error.
 			enchantedBook := book && len(material.Enchantments()) > 0
-			if !enchantedBook && (!durable || !reflect.ValueOf(input.Item()).Comparable() || input.Item() != material.Item()) {
+			if !enchantedBook && (!durable || !input.SameItem(material)) {
 				return item.Stack{}, item.Stack{}, 0, fmt.Errorf("input item is not repairable/same type or material item is not an enchanted book")
 			}
 

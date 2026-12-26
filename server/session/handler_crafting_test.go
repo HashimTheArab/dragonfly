@@ -185,6 +185,41 @@ func (it *workstationNamedItem) WithName(args ...any) world.Item {
 	return it
 }
 
+type workstationNamedSword struct {
+	item.Sword
+	name string
+}
+
+func (it *workstationNamedSword) WithName(args ...any) world.Item {
+	it.name = fmt.Sprint(args...)
+	return it
+}
+
+func TestWorkstationAnvilRepairsRenamedPointerItem(t *testing.T) {
+	sword := &workstationNamedSword{Sword: item.Sword{Tier: item.ToolTierDiamond}}
+	input := item.NewStack(sword, 1).Damage(20)
+	result, _, _, err := AnvilResult(input, item.Stack{}, []string{"Keep"}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result = result.Grow(0)
+	if got := result.Item().(*workstationNamedSword); got == sword || got.name != "Keep" || sword.name != "" {
+		t.Fatalf("rename result = %q, original = %q", got.name, sword.name)
+	}
+	repaired, remaining, cost, err := AnvilResult(result, input, nil, 0)
+	if err != nil || repaired.Durability() != input.MaxDurability() || repaired.CustomName() != "Keep" || !remaining.Empty() || cost != 2 {
+		t.Fatalf("repair of renamed item = %v, remaining %v, cost %d, error %v", repaired, remaining, cost, err)
+	}
+	distinct := item.NewStack(&workstationNamedSword{Sword: sword.Sword}, 1)
+	if _, _, _, err := AnvilResult(result, distinct, nil, 0); err == nil {
+		t.Fatal("anvil accepted a distinct item with the same encoded type")
+	}
+	result.Item().(*workstationNamedSword).Tier = item.ToolTierIron
+	if _, _, _, err := AnvilResult(result, input, nil, 0); err == nil {
+		t.Fatal("anvil accepted an item whose encoded type changed after preview")
+	}
+}
+
 func TestWorkstationAnvilDetachesItemState(t *testing.T) {
 	preview := func(t *testing.T, input item.Stack, name string) item.Stack {
 		t.Helper()
@@ -290,6 +325,31 @@ func TestWorkstationPreservesPluginMetadata(t *testing.T) {
 	if !ok || gotSettings.Enabled == nil || *gotSettings.Enabled || enabled {
 		t.Errorf("preview changed other stacks' settings: %#v, %v", value, enabled)
 	}
+
+	t.Run("mutable map keys", func(t *testing.T) {
+		key := &workstationSettings{Enabled: &enabled}
+		input = input.WithValue("settingsByKey", map[*workstationSettings]*workstationSettings{key: key})
+		first, second := preview(), preview()
+		value, _ := first.Value("settingsByKey")
+		entries, ok := value.(map[*workstationSettings]*workstationSettings)
+		if !ok || len(entries) != 1 {
+			t.Fatalf("preview lost the metadata map: %#v", value)
+		}
+		for gotKey, gotValue := range entries {
+			if gotKey != gotValue {
+				t.Error("preview lost the alias between the map key and value")
+			}
+			*gotKey.Enabled = true
+		}
+		for _, stack := range []item.Stack{input, second} {
+			value, _ := stack.Value("settingsByKey")
+			for gotKey := range value.(map[*workstationSettings]*workstationSettings) {
+				if *gotKey.Enabled {
+					t.Error("editing a preview's map key changed another stack")
+				}
+			}
+		}
+	})
 }
 
 func TestWorkstationResultLoreIsIndependent(t *testing.T) {
@@ -476,9 +536,15 @@ func TestWorkstationSmithingRejectsEmptyOutput(t *testing.T) {
 	input := item.NewStack(item.Sword{Tier: item.ToolTierIron}, 1).Damage(40)
 	material := item.NewStack(item.NetheriteIngot{}, 1)
 	template := item.NewStack(item.SmithingTemplate{Template: item.TemplateNetheriteUpgrade()}, 1)
-	result, err := SmithingResult(input, material, template, item.Sword{Tier: item.ToolTierGold})
+	upgrade := item.Sword{Tier: item.ToolTierGold}
+	result, err := SmithingResult(input, material, template, upgrade)
 	if err == nil || !result.Empty() {
 		t.Fatalf("smithing broken upgrade = %v, error %v", result, err)
+	}
+	craft := recipe.NewSmithingTransform(input, material, template, item.NewStack(upgrade, 1), "smithing_table")
+	result, err = SmithingResultForRecipe(input, material, template, craft)
+	if err == nil || !result.Empty() {
+		t.Fatalf("recipe preview of broken upgrade = %v, error %v", result, err)
 	}
 }
 
@@ -529,6 +595,7 @@ func TestSession_WorkstationSmithingMatchesOptionalTemplate(t *testing.T) {
 			{name: "unexpected template", givenTemplate: template},
 			{name: "matched required template", expectedTemplate: template, givenTemplate: template, ok: true},
 			{name: "matched empty addition", optionalMaterial: true, missingMaterial: true, ok: true},
+			{name: "matched empty addition and template", optionalMaterial: true, missingMaterial: true, ok: true},
 			{name: "required addition missing", missingMaterial: true},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
