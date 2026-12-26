@@ -55,8 +55,10 @@ type potionContainerChangeRecipe struct {
 
 // VanillaCraftingRecipes decodes the embedded crafting catalog without
 // registering recipes. Each call returns independent recipe inputs and outputs.
+// incomplete lists known crafting-table outputs of recipes that could not be
+// decoded, so callers can tell when the recipe list for an item is partial.
 // As with block lookups, callers must finalize world.DefaultBlockRegistry first.
-func VanillaCraftingRecipes() []Recipe {
+func VanillaCraftingRecipes() (catalog []Recipe, incomplete []item.Stack) {
 	var craftingRecipes struct {
 		Shaped            []shapedRecipe    `nbt:"shaped"`
 		Shapeless         []shapelessRecipe `nbt:"shapeless"`
@@ -67,7 +69,22 @@ func VanillaCraftingRecipes() []Recipe {
 		panic(err)
 	}
 
-	var catalog []Recipe
+	decode := func(block string, in inputItems, out outputItems) ([]Item, []item.Stack, bool) {
+		input, inputsOK := in.Items()
+		output, outputsOK := out.Stacks()
+		if inputsOK && outputsOK {
+			return input, output, true
+		}
+		if block == "crafting_table" {
+			for _, raw := range out {
+				if stack, ok := raw.Stack(); ok {
+					incomplete = append(incomplete, stack)
+				}
+			}
+		}
+		return nil, nil, false
+	}
+
 	for _, id := range craftingRecipes.Multi {
 		u, err := uuid.Parse(id)
 		if err != nil {
@@ -77,10 +94,8 @@ func VanillaCraftingRecipes() []Recipe {
 	}
 
 	for _, s := range craftingRecipes.UserDataShapeless {
-		input, ok := s.Input.Items()
-		output, okTwo := s.Output.Stacks()
-		if !ok || !okTwo {
-			// This can be expected to happen, as some recipes contain blocks or items that aren't currently implemented.
+		input, output, ok := decode(s.Block, s.Input, s.Output)
+		if !ok {
 			continue
 		}
 		catalog = append(catalog, UserDataShapeless{recipe{
@@ -92,10 +107,8 @@ func VanillaCraftingRecipes() []Recipe {
 	}
 
 	for _, s := range craftingRecipes.Shapeless {
-		input, ok := s.Input.Items()
-		output, okTwo := s.Output.Stacks()
-		if !ok || !okTwo {
-			// This can be expected to happen, as some recipes contain blocks or items that aren't currently implemented.
+		input, output, ok := decode(s.Block, s.Input, s.Output)
+		if !ok {
 			continue
 		}
 		catalog = append(catalog, Shapeless{recipe{
@@ -107,10 +120,8 @@ func VanillaCraftingRecipes() []Recipe {
 	}
 
 	for _, s := range craftingRecipes.Shaped {
-		input, ok := s.Input.Items()
-		output, okTwo := s.Output.Stacks()
-		if !ok || !okTwo {
-			// This can be expected to happen - refer to the comment above.
+		input, output, ok := decode(s.Block, s.Input, s.Output)
+		if !ok {
 			continue
 		}
 		catalog = append(catalog, Shaped{
@@ -124,7 +135,7 @@ func VanillaCraftingRecipes() []Recipe {
 		})
 	}
 
-	return catalog
+	return catalog, incomplete
 }
 
 // registerVanilla can be called to register all vanilla recipes from the generated data files.
@@ -132,7 +143,8 @@ func VanillaCraftingRecipes() []Recipe {
 //
 //lint:ignore U1000 Function is used through compiler directives.
 func registerVanilla() {
-	for _, r := range VanillaCraftingRecipes() {
+	catalog, _ := VanillaCraftingRecipes()
+	for _, r := range catalog {
 		Register(r)
 	}
 

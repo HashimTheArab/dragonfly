@@ -13,7 +13,8 @@ func TestVanillaCraftingRecipes_IndependentOfRegistration(t *testing.T) {
 	before := len(recipe.Recipes())
 	for range 2 {
 		found := false
-		for _, r := range recipe.VanillaCraftingRecipes() {
+		catalog, _ := recipe.VanillaCraftingRecipes()
+		for _, r := range catalog {
 			if len(r.Output()) != 1 || r.Output()[0].Empty() {
 				continue
 			}
@@ -29,4 +30,16 @@ func TestVanillaCraftingRecipes_IndependentOfRegistration(t *testing.T) {
 			t.Fatal("expected a fresh iron pickaxe recipe without global registration")
 		}
 	}
+}
+
+func TestVanillaCraftingRecipes_IncompleteOutputs(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	_, incomplete := recipe.VanillaCraftingRecipes()
+	for _, output := range incomplete {
+		name, _ := output.Item().EncodeItem()
+		if name == "minecraft:stick" {
+			return
+		}
+	}
+	t.Fatal("the unresolvable bamboo recipe must mark sticks as incomplete")
 }
