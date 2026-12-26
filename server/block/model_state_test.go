@@ -138,6 +138,7 @@ func TestSelectionBoxes_OwnsModelStorage(t *testing.T) {
 		block world.Block
 		box   cube.BBox
 	}{
+		{"full moving block", moving, cube.Box(0, 0, 0, 1, 1, 1)},
 		{"moving block", moving, cube.Box(0, 0, 0, 0.75, 1, 1)},
 		{"partial model", selectionCustomBlock{}, cube.Box(0, 0, 0, 1, 0.5, 1)},
 		{"unknown full model", selectionCustomBlock{}, cube.Box(0, 0, 0, 1, 1, 1)},

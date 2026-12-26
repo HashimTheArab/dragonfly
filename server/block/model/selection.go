@@ -21,9 +21,9 @@ func SelectionBoxes(b world.Block, pos cube.Pos, src world.BlockSource) []cube.B
 			}
 		}
 		return boxes
-	case FenceGate, *FenceGate, SoulSand, *SoulSand, Mud, *Mud:
+	case Solid, *Solid, FenceGate, *FenceGate, SoulSand, *SoulSand, Mud, *Mud:
 	default:
-		if len(boxes) > 1 || len(boxes) == 1 && boxes[0] != full {
+		if len(boxes) != 0 && !world.IsUnknownBlock(b) {
 			return slices.Clone(boxes)
 		}
 	}
