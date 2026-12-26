@@ -42,6 +42,11 @@ func (swiftSneak) Treasure() bool {
 	return true
 }
 
+// Tradeable always returns false: the enchantment only comes from ancient cities.
+func (swiftSneak) Tradeable() bool {
+	return false
+}
+
 // CompatibleWithItem ...
 func (swiftSneak) CompatibleWithItem(i world.Item) bool {
 	b, ok := i.(item.LeggingsType)
