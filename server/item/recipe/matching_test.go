@@ -29,6 +29,8 @@ func TestMatchingStacks_ReportsUnknownItemsInsteadOfPanicking(t *testing.T) {
 func TestMatchingStacks_EmptyAndMetadataSemantics(t *testing.T) {
 	exact := gridStack("minecraft:oak_planks", 0, 1)
 	variant := gridStack("minecraft:oak_planks", 1, 1)
+	catalog := item.NewStack(catalogItem{"minecraft:oak_planks", 0}, 1)
+	renamed := exact.WithCustomName("Building material")
 	wildcard := exact.WithValue("variants", true)
 	tag := NewItemTag("minecraft:planks", 1)
 	for _, tt := range []struct {
@@ -39,6 +41,10 @@ func TestMatchingStacks_EmptyAndMetadataSemantics(t *testing.T) {
 		{item.Stack{}, wildcard, false},
 		{item.Stack{}, tag, false},
 		{tag, item.Stack{}, false},
+		{renamed, exact, false},
+		{renamed, catalog, true},
+		{variant, catalog, false},
+		{variant, catalog.WithValue("variants", true), true},
 		{variant, exact, false},
 		{variant, wildcard, true},
 		{variant, tag, true},

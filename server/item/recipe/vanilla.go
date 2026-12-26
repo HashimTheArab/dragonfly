@@ -57,8 +57,8 @@ type potionContainerChangeRecipe struct {
 // registering recipes. Each call returns fresh recipes. Stacks describe item
 // names, metadata and counts. The catalog skips custom NBT decoding and
 // does not retain registered item implementations.
-// Resolve concrete ingredients through world.ItemByName before comparing them
-// with inventory stacks that carry NBT. Preserve wildcard values with Stack.WithItem.
+// MatchingStacks compares carried items against catalog ingredients by
+// name and metadata, ignoring display names and other stack-specific data.
 // The incomplete slice identifies crafting-table outputs with missing recipes.
 //
 // Standalone callers must import _ "github.com/df-mc/dragonfly/server/block"
