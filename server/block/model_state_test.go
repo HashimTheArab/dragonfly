@@ -48,6 +48,8 @@ func TestSelectionBoxes(t *testing.T) {
 		height float32
 	}{
 		{"trapped chest", chest, 0.95},
+		{"soul sand", SoulSand{}, 1},
+		{"mud", Mud{}, 1},
 		{"standing torch", Torch{Facing: cube.FaceDown, Type: NormalFire()}, 0.6},
 		{"closed gate", gate, 1},
 		{"open gate", open, 1},
