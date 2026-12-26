@@ -57,7 +57,10 @@ type potionContainerChangeRecipe struct {
 // registering recipes. Each call returns independent recipe inputs and outputs.
 // incomplete lists known crafting-table outputs of recipes that could not be
 // decoded, so callers can tell when the recipe list for an item is partial.
-// As with block lookups, callers must finalize world.DefaultBlockRegistry first.
+//
+// Standalone callers must import _ "github.com/df-mc/dragonfly/server/block"
+// to register block items and call world.DefaultBlockRegistry.Finalize() before
+// decoding. Without the import, recipes that use block items are skipped.
 func VanillaCraftingRecipes() (catalog []Recipe, incomplete []item.Stack) {
 	var craftingRecipes struct {
 		Shaped            []shapedRecipe    `nbt:"shaped"`
