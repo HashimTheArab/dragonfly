@@ -61,13 +61,25 @@ func TestVanillaCraftingRecipes_DetachesRegisteredBundle(t *testing.T) {
 	dyedPrototype := &catalogTestDyedBundle{stored: []int32{7}}
 	world.RegisterItem(prototype)
 	world.RegisterItem(dyedPrototype)
+	world.RegisterItem(&catalogTestReceiverOnlyBundle{stored: []int32{9}})
 	findBundles := func() (plainOut, plainIn *catalogTestBundle, dyedOut *catalogTestDyedBundle) {
-		catalog, _ := recipe.VanillaCraftingRecipes()
+		catalog, incomplete := recipe.VanillaCraftingRecipes()
+		marked := false
+		for _, marker := range incomplete {
+			if name, _ := marker.Item().EncodeItem(); name == "minecraft:red_bundle" {
+				marked = true
+			}
+		}
+		if !marked {
+			t.Fatal("bundle with receiver-only contents must be marked incomplete")
+		}
 		for _, r := range catalog {
 			if r.Block() != "crafting_table" || len(r.Output()) != 1 {
 				continue
 			}
 			switch output := r.Output()[0].Item().(type) {
+			case *catalogTestReceiverOnlyBundle:
+				t.Fatal("catalog exposed a bundle with receiver-only contents")
 			case *catalogTestBundle:
 				plainOut = output
 			case *catalogTestDyedBundle:
@@ -108,8 +120,24 @@ func (*catalogTestDyedBundle) EncodeItem() (string, int16) { return "minecraft:b
 
 func (b *catalogTestDyedBundle) EncodeNBT() map[string]any { return map[string]any{"stored": b.stored} }
 
-func (*catalogTestDyedBundle) DecodeNBT(data map[string]any) any {
-	return &catalogTestDyedBundle{stored: data["stored"].([]int32)}
+func (b *catalogTestDyedBundle) DecodeNBT(data map[string]any) any {
+	stored := b.stored
+	if stored == nil {
+		stored = data["stored"].([]int32)
+	}
+	return &catalogTestDyedBundle{stored: stored}
+}
+
+type catalogTestReceiverOnlyBundle struct{ stored []int32 }
+
+func (*catalogTestReceiverOnlyBundle) EncodeItem() (string, int16) { return "minecraft:red_bundle", 0 }
+
+func (b *catalogTestReceiverOnlyBundle) EncodeNBT() map[string]any {
+	return map[string]any{"stored": b.stored}
+}
+
+func (b *catalogTestReceiverOnlyBundle) DecodeNBT(map[string]any) any {
+	return &catalogTestReceiverOnlyBundle{stored: b.stored}
 }
 
 func TestVanillaCraftingRecipes_MarksUnimplementedMaps(t *testing.T) {
@@ -132,3 +160,47 @@ func TestVanillaCraftingRecipes_MarksUnimplementedMaps(t *testing.T) {
 		t.Fatalf("crafting-table map markers by metadata = %v, want one ordinary map and three locator maps", counts)
 	}
 }
+
+func TestVanillaCraftingRecipes_RequiresExactMapOutput(t *testing.T) {
+	const isolated = "ordinary-map-registration"
+	if os.Args[len(os.Args)-1] != isolated {
+		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "--", isolated)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("map registration test failed: %v\n%s", err, output)
+		}
+		return
+	}
+	world.DefaultBlockRegistry.Finalize()
+	world.RegisterItem(catalogTestMap(0))
+	check := func(ordinary, locator, incompleteLocator int) {
+		t.Helper()
+		catalog, incomplete := recipe.VanillaCraftingRecipes()
+		counts := map[int16]int{}
+		for _, r := range catalog {
+			if r.Block() != "crafting_table" {
+				continue
+			}
+			for _, out := range r.Output() {
+				if name, meta := out.Item().EncodeItem(); name == "minecraft:empty_map" {
+					counts[meta]++
+				}
+			}
+		}
+		var markers int
+		for _, out := range incomplete {
+			if name, meta := out.Item().EncodeItem(); name == "minecraft:empty_map" && meta == 2 {
+				markers++
+			}
+		}
+		if counts[0] != ordinary || counts[2] != locator || markers != incompleteLocator {
+			t.Fatalf("craftable map outputs by metadata = %v, incomplete locator outputs = %d, want %d ordinary and %d locator outputs and %d locator markers", counts, markers, ordinary, locator, incompleteLocator)
+		}
+	}
+	check(1, 0, 3)
+	world.RegisterItem(catalogTestMap(2))
+	check(1, 1, 2)
+}
+
+type catalogTestMap int16
+
+func (m catalogTestMap) EncodeItem() (string, int16) { return "minecraft:empty_map", int16(m) }

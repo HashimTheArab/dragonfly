@@ -55,7 +55,8 @@ type potionContainerChangeRecipe struct {
 
 // VanillaCraftingRecipes decodes the embedded crafting catalog without
 // registering recipes. Each call returns independent recipe inputs and outputs.
-// Registered items with nested mutable references require world.NBTer for catalog decoding.
+// Registered items with nested mutable references must be reconstructible via
+// world.NBTer on a fresh receiver.
 // The incomplete slice lists the name, metadata and count of known crafting-table
 // outputs of recipes that could not be decoded. Use these stacks as markers.
 //
@@ -63,11 +64,14 @@ type potionContainerChangeRecipe struct {
 // to register block items and call world.DefaultBlockRegistry.Finalize() before
 // decoding. Without the import, recipes that use block items are skipped.
 func VanillaCraftingRecipes() (catalog []Recipe, incomplete []item.Stack) {
-	catalog = vanillaCraftingRecipes(decodeCatalogItem, &incomplete)
+	catalog = vanillaCraftingRecipes(recipeItemDecoder{
+		itemByName: catalogItemByName,
+		decode:     decodeCatalogItem,
+	}, &incomplete)
 	return catalog, incomplete
 }
 
-func vanillaCraftingRecipes(decodeItem recipeItemDecoder, incomplete *[]item.Stack) (catalog []Recipe) {
+func vanillaCraftingRecipes(decoder recipeItemDecoder, incomplete *[]item.Stack) (catalog []Recipe) {
 	var craftingRecipes struct {
 		Shaped            []shapedRecipe    `nbt:"shaped"`
 		Shapeless         []shapelessRecipe `nbt:"shapeless"`
@@ -79,8 +83,8 @@ func vanillaCraftingRecipes(decodeItem recipeItemDecoder, incomplete *[]item.Sta
 	}
 
 	decode := func(block string, in inputItems, out outputItems) ([]Item, []item.Stack, bool) {
-		input, inputsOK := in.Items(decodeItem)
-		output, outputsOK := out.Stacks(decodeItem)
+		input, inputsOK := in.Items(decoder)
+		output, outputsOK := out.Stacks(decoder)
 		if inputsOK && outputsOK {
 			return input, output, true
 		}
@@ -152,7 +156,7 @@ func vanillaCraftingRecipes(decodeItem recipeItemDecoder, incomplete *[]item.Sta
 //
 //lint:ignore U1000 Function is used through compiler directives.
 func registerVanilla() {
-	for _, r := range vanillaCraftingRecipes(decodeRegisteredItem, nil) {
+	for _, r := range vanillaCraftingRecipes(registeredRecipeItems, nil) {
 		Register(r)
 	}
 
@@ -162,8 +166,8 @@ func registerVanilla() {
 	}
 
 	for _, s := range smithingRecipes {
-		input, ok := s.Input.Items(decodeRegisteredItem)
-		output, okTwo := s.Output.Stacks(decodeRegisteredItem)
+		input, ok := s.Input.Items(registeredRecipeItems)
+		output, okTwo := s.Output.Stacks(registeredRecipeItems)
 		if !ok || !okTwo {
 			// This can be expected to happen - refer to the comment above.
 			continue
@@ -182,7 +186,7 @@ func registerVanilla() {
 	}
 
 	for _, s := range smithingTrimRecipes {
-		input, ok := s.Input.Items(decodeRegisteredItem)
+		input, ok := s.Input.Items(registeredRecipeItems)
 		if !ok {
 			// This can be expected to happen - refer to the comment above.
 			continue
@@ -212,9 +216,9 @@ func registerVanillaPotions() {
 		if potion.From(r.Output.Meta).HasUnimplementedEffects() {
 			continue
 		}
-		input, inputOK := r.Input.Item(decodeRegisteredItem)
-		reagent, reagentOK := r.Reagent.Item(decodeRegisteredItem)
-		output, outputOK := r.Output.Stack(decodeRegisteredItem)
+		input, inputOK := r.Input.Item(registeredRecipeItems)
+		reagent, reagentOK := r.Reagent.Item(registeredRecipeItems)
+		output, outputOK := r.Output.Stack(registeredRecipeItems)
 		if inputOK && reagentOK && outputOK {
 			Register(NewPotion(input, reagent, output))
 		}
@@ -222,7 +226,7 @@ func registerVanillaPotions() {
 
 	for _, c := range potionRecipes.ContainerChanges {
 		input, inputOK := world.ItemByName(c.Input, 0)
-		reagent, reagentOK := c.Reagent.Item(decodeRegisteredItem)
+		reagent, reagentOK := c.Reagent.Item(registeredRecipeItems)
 		output, outputOK := world.ItemByName(c.Output, 0)
 		if inputOK && reagentOK && outputOK {
 			change := NewPotionContainerChange(input, output, reagent.(item.Stack))
