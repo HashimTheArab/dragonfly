@@ -86,7 +86,9 @@ func (h *ItemStackRequestHandler) handleCraftRecipeOptional(a *protocol.CraftRec
 
 // AnvilResult returns the output, remaining material and level cost before game mode and experience checks.
 func AnvilResult(input, material item.Stack, filterStrings []string, filterIndex int32) (result, remaining item.Stack, cost int, err error) {
-	if index := int(filterIndex); len(filterStrings) > 0 && (index < 0 || index >= len(filterStrings)) {
+	index := int(filterIndex)
+	if (len(filterStrings) == 0 && index != 0 && index != -1) ||
+		(len(filterStrings) > 0 && (index < 0 || index >= len(filterStrings))) {
 		return item.Stack{}, item.Stack{}, 0, fmt.Errorf("filter string index %v is out of bounds", filterIndex)
 	}
 
@@ -143,7 +145,6 @@ func AnvilResult(input, material item.Stack, filterStrings []string, filterIndex
 	if len(filterStrings) > 0 {
 		renameCost = 1
 		actionCost += renameCost
-		result = result.WithCustomName(filterStrings[int(filterIndex)])
 	}
 
 	// Calculate the total cost. (action cost + anvil cost)
@@ -155,6 +156,11 @@ func AnvilResult(input, material item.Stack, filterStrings []string, filterIndex
 	// If our only action was renaming, the cost should never exceed 40.
 	if renameCost == actionCost && renameCost > 0 && cost >= 40 {
 		cost = 39
+	}
+
+	result = result.Preview(nil, result.Count())
+	if renameCost != 0 {
+		result = result.WithCustomName(filterStrings[index])
 	}
 
 	// If we had a result item, we need to calculate the new anvil cost and update it on the item.
@@ -172,7 +178,7 @@ func AnvilResult(input, material item.Stack, filterStrings []string, filterIndex
 	if repairCount > 0 {
 		remaining = material.Preview(nil, material.Count()-repairCount)
 	}
-	return result.Preview(nil, result.Count()), remaining, cost, nil
+	return result, remaining, cost, nil
 }
 
 // repairItemWithMaterial is a helper function that repairs an item stack with a given material stack. It returns the new item

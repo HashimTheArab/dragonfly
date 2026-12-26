@@ -1,6 +1,8 @@
 package session
 
 import (
+	"encoding/gob"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -103,7 +105,7 @@ func TestHandleCraft_ValidatesLiveWorkbench(t *testing.T) {
 			}}
 			h := &ItemStackRequestHandler{changes: make(map[byte]map[byte]changeInfo), responseChanges: make(map[int32]map[*inventory.Inventory]map[byte]responseChange)}
 			request := protocol.ItemStackRequest{RequestID: -1, Actions: []protocol.StackRequestAction{tc.action}}
-			w.Do(func(tx *world.Tx) {
+			task := w.Do(func(tx *world.Tx) {
 				tx.SetBlock(pos, block.CraftingTable{}, nil)
 				s.OpenBlockContainer(pos, tx)
 				_ = s.ui.SetItem(CraftingGridLargeOffset, input)
@@ -125,6 +127,9 @@ func TestHandleCraft_ValidatesLiveWorkbench(t *testing.T) {
 					t.Error("craft changed the UI after the workbench was replaced")
 				}
 			})
+			if err := task.Wait(nil); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }
@@ -139,6 +144,16 @@ func TestWorkstationResults(t *testing.T) {
 	for _, index := range []int32{-1, 1} {
 		if _, _, _, err := AnvilResult(sword, item.Stack{}, []string{"Keep"}, index); err == nil {
 			t.Fatalf("accepted invalid name index %d", index)
+		}
+	}
+	for _, index := range []int32{-2, 99} {
+		if _, _, _, err := AnvilResult(sword, diamonds, nil, index); err == nil {
+			t.Errorf("accepted invalid index %d without filter strings", index)
+		}
+	}
+	for _, index := range []int32{-1, 0} {
+		if result, _, _, err := AnvilResult(sword, diamonds, nil, index); err != nil || result.Empty() {
+			t.Errorf("repair with no filter strings and index %d = %v, error %v", index, result, err)
 		}
 	}
 	book := item.NewStack(item.EnchantedBook{}, 1).WithEnchantments(item.NewEnchantment(enchantment.Sharpness, 1))
@@ -157,6 +172,123 @@ func TestWorkstationAnvilRejectsPriorWorkWithoutAction(t *testing.T) {
 	result, remaining, cost, err := AnvilResult(input, item.Stack{}, nil, 0)
 	if err == nil || !result.Empty() || !remaining.Empty() || cost != 0 {
 		t.Fatalf("empty action = %v, remaining %v, cost %d, error %v", result, remaining, cost, err)
+	}
+}
+
+type workstationNamedItem struct {
+	item.Apple
+	name string
+}
+
+func (it *workstationNamedItem) WithName(args ...any) world.Item {
+	it.name = fmt.Sprint(args...)
+	return it
+}
+
+func TestWorkstationAnvilDetachesItemState(t *testing.T) {
+	preview := func(t *testing.T, input item.Stack, name string) item.Stack {
+		t.Helper()
+		result, _, _, err := AnvilResult(input, item.Stack{}, []string{name}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	type containerItem interface {
+		world.Item
+		block.Container
+	}
+	for _, input := range []containerItem{
+		block.NewShulkerBox(), block.NewChest(), block.NewBarrel(), block.NewHopper(),
+		block.NewFurnace(cube.North), block.NewBlastFurnace(cube.North), block.NewSmoker(cube.North), block.NewBrewingStand(),
+	} {
+		name, _ := input.EncodeItem()
+		t.Run(name+" contents", func(t *testing.T) {
+			original := input.Inventory(nil, cube.Pos{})
+			payload := item.NewStack(item.Apple{}, 2).WithLore("contents")
+			if err := original.SetItem(1, payload); err != nil {
+				t.Fatal(err)
+			}
+			stack := item.NewStack(input, 1)
+			first := preview(t, stack, "First").Item().(containerItem).Inventory(nil, cube.Pos{})
+			second := preview(t, stack, "Second").Item().(containerItem).Inventory(nil, cube.Pos{})
+			stored, _ := first.Item(1)
+			if !stored.Equal(payload) {
+				t.Fatalf("preview lost contents: %v", stored)
+			}
+			stored.Lore()[0] = "edited"
+			_ = first.SetItem(1, item.Stack{})
+			for _, inv := range []*inventory.Inventory{original, second} {
+				got, _ := inv.Item(1)
+				if got.Count() != 2 || got.Lore()[0] != "contents" {
+					t.Errorf("editing a preview changed another inventory: %v", got)
+				}
+			}
+		})
+	}
+	t.Run("written book pages", func(t *testing.T) {
+		input := item.WrittenBook{Pages: []string{"original"}}
+		stack := item.NewStack(input, 1)
+		first := preview(t, stack, "First").Item().(item.WrittenBook)
+		second := preview(t, stack, "Second").Item().(item.WrittenBook)
+		first.Pages[0] = "edited"
+		if second.Pages[0] != "original" || input.Pages[0] != "original" {
+			t.Fatal("editing a preview changed another book's pages")
+		}
+	})
+	t.Run("pointer receiver rename", func(t *testing.T) {
+		input := &workstationNamedItem{name: "original"}
+		stack := item.NewStack(input, 1)
+		first := preview(t, stack, "First").Item().(*workstationNamedItem)
+		second := preview(t, stack, "Second").Item().(*workstationNamedItem)
+		if first.name != "First" || second.name != "Second" || input.name != "original" {
+			t.Fatalf("names = %q, %q, %q", first.name, second.name, input.name)
+		}
+	})
+}
+
+type workstationSettings struct {
+	Enabled *bool
+}
+
+func init() {
+	gob.Register(workstationSettings{})
+}
+
+func TestWorkstationPreservesPluginMetadata(t *testing.T) {
+	number, enabled := 7, false
+	input := item.NewStack(item.Apple{}, 1).
+		WithValue("pointer", &number).
+		WithValue("settings", workstationSettings{Enabled: &enabled})
+	preview := func() item.Stack {
+		result, _, _, err := AnvilResult(input, item.Stack{}, []string{"Renamed"}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	first, second := preview(), preview()
+	value, _ := first.Value("pointer")
+	if got, ok := value.(*int); !ok || *got != 7 {
+		t.Errorf("preview changed the pointer metadata: %T %v", value, value)
+	} else {
+		*got = 9
+	}
+	value, _ = first.Value("settings")
+	if got, ok := value.(workstationSettings); !ok || got.Enabled == nil || *got.Enabled {
+		t.Errorf("preview lost the explicit false setting: %#v", value)
+	} else {
+		*got.Enabled = true
+	}
+	value, _ = second.Value("pointer")
+	gotNumber, ok := value.(*int)
+	if !ok || *gotNumber != 7 || number != 7 {
+		t.Errorf("preview changed other stacks' pointer metadata: %v, %v", value, number)
+	}
+	value, _ = second.Value("settings")
+	gotSettings, ok := value.(workstationSettings)
+	if !ok || gotSettings.Enabled == nil || *gotSettings.Enabled || enabled {
+		t.Errorf("preview changed other stacks' settings: %#v, %v", value, enabled)
 	}
 }
 
@@ -255,6 +387,25 @@ func (target *mutableTrimTarget) WithTrim(trim item.ArmourTrim) world.Item {
 	return target
 }
 
+type workstationIndirectTrim struct {
+	item.Chestplate
+	trim *item.ArmourTrim
+}
+
+func (target workstationIndirectTrim) ArmourTrim() item.ArmourTrim { return *target.trim }
+
+func (target workstationIndirectTrim) WithTrim(trim item.ArmourTrim) world.Item {
+	*target.trim = trim
+	return target
+}
+
+type workstationEmbeddedTrim struct{ *item.Chestplate }
+
+func (target *workstationEmbeddedTrim) WithTrim(trim item.ArmourTrim) world.Item {
+	target.Trim = trim
+	return target
+}
+
 func TestWorkstationSmithingPreservesTrim(t *testing.T) {
 	trim := item.ArmourTrim{Template: item.TemplateSentry(), Material: item.GoldIngot{}}
 	input := item.NewStack(item.Chestplate{Tier: item.ArmourTierDiamond{}, Trim: trim}, 1).Damage(10).WithCustomName("Keep")
@@ -275,6 +426,26 @@ func TestWorkstationSmithingPreservesTrim(t *testing.T) {
 	if got, ok := result.Item().(*mutableTrimTarget); err != nil || !ok || !got.Trim.Zero() {
 		t.Errorf("next player's result inherited a trim: %v, err %v", got, err)
 	}
+	t.Run("nested trim state", func(t *testing.T) {
+		type trimmed interface {
+			world.Item
+			ArmourTrim() item.ArmourTrim
+		}
+		for _, upgrade := range []trimmed{
+			workstationIndirectTrim{item.Chestplate{Tier: item.ArmourTierNetherite{}}, new(item.ArmourTrim)},
+			&workstationEmbeddedTrim{&item.Chestplate{Tier: item.ArmourTierNetherite{}}},
+		} {
+			result, err := SmithingResult(input, material, template, upgrade)
+			got, ok := result.Item().(trimmed)
+			if err != nil || !ok || reflect.TypeOf(got) != reflect.TypeOf(upgrade) || got.ArmourTrim() != trim {
+				t.Fatalf("trimmed %T upgrade = %v, error %v", upgrade, result, err)
+			}
+			next, err := SmithingResult(item.NewStack(item.Chestplate{Tier: item.ArmourTierDiamond{}}, 1), material, template, upgrade)
+			if err != nil || !upgrade.ArmourTrim().Zero() || !next.Item().(trimmed).ArmourTrim().Zero() {
+				t.Errorf("%T upgrade shared trim state with the recipe or another result", upgrade)
+			}
+		}
+	})
 	pointerUpgrade := &item.Chestplate{Tier: item.ArmourTierNetherite{}}
 	result, err = SmithingResult(input, material, template, pointerUpgrade)
 	if trimmed, ok := result.Item().(*item.Chestplate); err != nil || !ok || *trimmed != upgrade || !pointerUpgrade.Trim.Zero() {
@@ -298,6 +469,16 @@ func TestWorkstationSmithingPreservesTrim(t *testing.T) {
 	}
 	if _, err := SmithingResult(input, item.Stack{}, trimTemplate, nil); err == nil {
 		t.Fatal("accepted a trim with missing material")
+	}
+}
+
+func TestWorkstationSmithingRejectsEmptyOutput(t *testing.T) {
+	input := item.NewStack(item.Sword{Tier: item.ToolTierIron}, 1).Damage(40)
+	material := item.NewStack(item.NetheriteIngot{}, 1)
+	template := item.NewStack(item.SmithingTemplate{Template: item.TemplateNetheriteUpgrade()}, 1)
+	result, err := SmithingResult(input, material, template, item.Sword{Tier: item.ToolTierGold})
+	if err == nil || !result.Empty() {
+		t.Fatalf("smithing broken upgrade = %v, error %v", result, err)
 	}
 }
 
@@ -335,7 +516,7 @@ func TestSession_WorkstationSmithingMatchesOptionalTemplate(t *testing.T) {
 	template := item.NewStack(item.SmithingTemplate{Template: item.TemplateNetheriteUpgrade()}, 1)
 	output := item.NewStack(item.Sword{Tier: item.ToolTierNetherite}, 1)
 	pos := cube.Pos{0, 64, 0}
-	w.Do(func(tx *world.Tx) {
+	task := w.Do(func(tx *world.Tx) {
 		tx.SetBlock(pos, block.SmithingTable{}, nil)
 		for _, tc := range []struct {
 			name                              string
@@ -358,9 +539,12 @@ func TestSession_WorkstationSmithingMatchesOptionalTemplate(t *testing.T) {
 				if tc.missingMaterial {
 					givenMaterial = item.Stack{}
 				}
-				s := &Session{ui: inventory.New(54, nil), recipes: map[uint32]recipe.Recipe{
-					1: recipe.NewSmithingTransform(input, expectedMaterial, tc.expectedTemplate, output, "smithing_table"),
-				}}
+				craft := recipe.NewSmithingTransform(input, expectedMaterial, tc.expectedTemplate, output, "smithing_table")
+				preview, err := SmithingResultForRecipe(input, givenMaterial, tc.givenTemplate, craft)
+				if tc.ok && (err != nil || !preview.Equal(output)) || !tc.ok && (err == nil || !preview.Empty()) {
+					t.Fatalf("smithing preview = %v, error %v, want success=%t", preview, err, tc.ok)
+				}
+				s := &Session{ui: inventory.New(54, nil), recipes: map[uint32]recipe.Recipe{1: craft}}
 				s.openedPos.Store(&pos)
 				s.containerOpened.Store(true)
 				for slot, stack := range map[int]item.Stack{
@@ -372,7 +556,7 @@ func TestSession_WorkstationSmithingMatchesOptionalTemplate(t *testing.T) {
 				}
 				before := s.ui.Slots()
 				h := &ItemStackRequestHandler{changes: make(map[byte]map[byte]changeInfo), responseChanges: make(map[int32]map[*inventory.Inventory]map[byte]responseChange)}
-				err := h.handleSmithing(&protocol.CraftRecipeStackRequestAction{RecipeNetworkID: 1}, s, tx)
+				err = h.handleSmithing(&protocol.CraftRecipeStackRequestAction{RecipeNetworkID: 1}, s, tx)
 				if (err == nil) != tc.ok {
 					t.Fatalf("smithing error = %v, want success=%t", err, tc.ok)
 				}
@@ -390,6 +574,9 @@ func TestSession_WorkstationSmithingMatchesOptionalTemplate(t *testing.T) {
 			})
 		}
 	})
+	if err := task.Wait(nil); err != nil {
+		t.Fatal(err)
+	}
 }
 
 type workstationTestPlayer struct {
@@ -411,12 +598,20 @@ func TestSession_WorkstationExperienceAndConsumption(t *testing.T) {
 	h := &ItemStackRequestHandler{changes: make(map[byte]map[byte]changeInfo), responseChanges: make(map[int32]map[*inventory.Inventory]map[byte]responseChange)}
 	sword := item.NewStack(item.Sword{Tier: item.ToolTierDiamond}, 1).Damage(10)
 	diamonds := item.NewStack(item.Diamond{}, 3)
-	w.Do(func(tx *world.Tx) {
+	task := w.Do(func(tx *world.Tx) {
 		tx.SetBlock(pos, block.Anvil{}, nil)
 		s.OpenBlockContainer(pos, tx)
 		_ = s.ui.SetItem(anvilInputSlot, sword)
 		_ = s.ui.SetItem(anvilMaterialSlot, diamonds)
-		action := &protocol.CraftRecipeOptionalStackRequestAction{FilterStringIndex: 0}
+		before := s.ui.Slots()
+		action := &protocol.CraftRecipeOptionalStackRequestAction{FilterStringIndex: 99}
+		if err := h.handleRequest(protocol.ItemStackRequest{RequestID: -1, Actions: []protocol.StackRequestAction{action}}, s, tx, player); err == nil {
+			t.Fatal("anvil accepted an invalid filter index without filter strings")
+		}
+		if player.level != 12 || !reflect.DeepEqual(before, s.ui.Slots()) {
+			t.Fatal("invalid anvil request spent XP or consumed items")
+		}
+		action = &protocol.CraftRecipeOptionalStackRequestAction{FilterStringIndex: 0}
 		if err := h.handleRequest(protocol.ItemStackRequest{RequestID: -1, Actions: []protocol.StackRequestAction{action}, FilterStrings: []string{"Keep"}}, s, tx, player); err != nil {
 			t.Fatal(err)
 		}
@@ -426,7 +621,10 @@ func TestSession_WorkstationExperienceAndConsumption(t *testing.T) {
 			t.Fatalf("anvil handler left level %d, input %v, material %v, and result %v", player.level, after[anvilInputSlot], after[anvilMaterialSlot], after[CraftingResult])
 		}
 	})
-	w.Do(func(tx *world.Tx) {
+	if err := task.Wait(nil); err != nil {
+		t.Fatal(err)
+	}
+	task = w.Do(func(tx *world.Tx) {
 		pos := pos.Add(cube.Pos{1, 0, 0})
 		tx.SetBlock(pos, block.Grindstone{}, nil)
 		s.OpenBlockContainer(pos, tx)
@@ -449,4 +647,7 @@ func TestSession_WorkstationExperienceAndConsumption(t *testing.T) {
 			t.Fatalf("grindstone handler spawned %d XP and left inputs %v, %v and result %v", xp, after[grindstoneFirstInputSlot], after[grindstoneSecondInputSlot], after[CraftingResult])
 		}
 	})
+	if err := task.Wait(nil); err != nil {
+		t.Fatal(err)
+	}
 }

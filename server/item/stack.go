@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
+	"unsafe"
 
 	"github.com/df-mc/dragonfly/server/world"
 )
@@ -408,19 +409,133 @@ func (s Stack) WithItem(t world.Item) Stack {
 // Preview copies the stack at the given count, optionally replacing its item
 // as WithItem does. A network ID is assigned only when one is requested.
 func (s Stack) Preview(t world.Item, count int) Stack {
+	copies := make(previewCopies)
 	s.count = max(0, count)
 	if t != nil {
-		s = s.copyPropertiesTo(Stack{item: t, count: s.count})
+		s = s.copyPropertiesTo(Stack{item: copies.item(t), count: s.count})
+	} else {
+		s.item = copies.item(s.item)
 	}
+	return copies.stackData(s)
+}
+
+func (copies previewCopies) stackData(s Stack) Stack {
 	s.lore = slices.Clone(s.lore)
 	if len(s.data) != 0 {
-		data := make(map[string]any, 1)
-		writeDragonflyData(data, s)
-		s.data = nil
-		readDragonflyData(data, &s)
+		s.data = copies.value(reflect.ValueOf(s.data)).Interface().(map[string]any)
 	}
 	s.id, s.previewID = 0, new(atomic.Int32)
 	return s
+}
+
+// CloneForPreview detaches item data before calling item methods that may edit it
+// in place. Items with runtime state can implement CloneForPreview() world.Item
+// to make a copy using their own snapshot logic.
+func CloneForPreview(it world.Item) world.Item {
+	return make(previewCopies).item(it)
+}
+
+type previewCopies map[previewReference]reflect.Value
+
+type previewReference struct {
+	typ reflect.Type
+	ptr unsafe.Pointer
+	cap int
+}
+
+func (copies previewCopies) item(it world.Item) world.Item {
+	if it == nil {
+		return nil
+	}
+	return copies.value(reflect.ValueOf(it)).Interface().(world.Item)
+}
+
+func (copies previewCopies) value(src reflect.Value) reflect.Value {
+	var ref previewReference
+	switch src.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Slice:
+		if src.IsNil() {
+			return src
+		}
+		ref = previewReference{typ: src.Type(), ptr: src.UnsafePointer()}
+		if src.Kind() == reflect.Slice {
+			ref.cap = src.Cap()
+		}
+		if dst, ok := copies[ref]; ok {
+			if src.Kind() == reflect.Slice {
+				return dst.Slice(0, src.Len())
+			}
+			return dst
+		}
+	}
+	if src.Kind() != reflect.Interface && src.CanInterface() {
+		switch value := src.Interface().(type) {
+		case Stack:
+			value.item = copies.item(value.item)
+			return reflect.ValueOf(copies.stackData(value))
+		case interface{ CloneForPreview() world.Item }:
+			dst := reflect.ValueOf(value.CloneForPreview())
+			if dst.IsValid() && dst.Type() == src.Type() {
+				if ref.ptr != nil {
+					copies[ref] = dst
+				}
+				return dst
+			}
+			if dst.IsValid() && reflect.PointerTo(dst.Type()) == src.Type() {
+				ptr := reflect.New(dst.Type())
+				ptr.Elem().Set(dst)
+				copies[ref] = ptr
+				return ptr
+			}
+		}
+	}
+	switch src.Kind() {
+	case reflect.Pointer:
+		dst := reflect.New(src.Type().Elem()).Convert(src.Type())
+		copies[ref] = dst
+		dst.Elem().Set(copies.value(src.Elem()))
+		return dst
+	case reflect.Map:
+		dst := reflect.MakeMapWithSize(src.Type(), src.Len())
+		copies[ref] = dst
+		for entry := src.MapRange(); entry.Next(); {
+			dst.SetMapIndex(entry.Key(), copies.value(entry.Value()))
+		}
+		return dst
+	case reflect.Slice:
+		dst := reflect.MakeSlice(src.Type(), src.Cap(), src.Cap())
+		copies[ref] = dst
+		full := src.Slice(0, src.Cap())
+		for i := range dst.Len() {
+			dst.Index(i).Set(copies.value(full.Index(i)))
+		}
+		return dst.Slice(0, src.Len())
+	case reflect.Struct:
+		dst := reflect.New(src.Type()).Elem()
+		dst.Set(src)
+		for i := range dst.NumField() {
+			field := dst.Field(i)
+			// Work on the addressable copy to preserve private plugin fields as Go values.
+			if !field.CanSet() {
+				field = reflect.NewAt(field.Type(), field.Addr().UnsafePointer()).Elem()
+			}
+			field.Set(copies.value(field))
+		}
+		return dst
+	case reflect.Array:
+		dst := reflect.New(src.Type()).Elem()
+		for i := range dst.Len() {
+			dst.Index(i).Set(copies.value(src.Index(i)))
+		}
+		return dst
+	case reflect.Interface:
+		if !src.IsNil() {
+			dst := reflect.New(src.Type()).Elem()
+			dst.Set(copies.value(src.Elem()))
+			return dst
+		}
+	}
+	return src
 }
 
 func (s Stack) copyPropertiesTo(cp Stack) Stack {

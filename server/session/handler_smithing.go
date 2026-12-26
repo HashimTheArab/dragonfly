@@ -21,59 +21,26 @@ const (
 
 // handleSmithing handles a CraftRecipe stack request action made using a smithing table.
 func (h *ItemStackRequestHandler) handleSmithing(a *protocol.CraftRecipeStackRequestAction, s *Session, tx *world.Tx) error {
-	// First, check the recipe and ensure it is valid for the smithing table.
 	craft, ok := s.recipes[a.RecipeNetworkID]
 	if !ok {
 		return fmt.Errorf("recipe with network id %v does not exist", a.RecipeNetworkID)
 	}
-	if craft.Block() != "smithing_table" {
-		return fmt.Errorf("recipe with network id %v is not a smithing table recipe", a.RecipeNetworkID)
-	}
-	switch craft.(type) {
-	case recipe.SmithingTransform, recipe.SmithingTrim:
-	default:
-		return fmt.Errorf("recipe with network id %v is not a smithing recipe", a.RecipeNetworkID)
-	}
-
-	// Check if the input item and material item match what the recipe requires.
-	expectedInputs := craft.Input()
 	input, _ := h.itemInSlot(protocol.StackRequestSlotInfo{
 		Container: protocol.FullContainerName{ContainerID: protocol.ContainerSmithingTableInput},
 		Slot:      smithingInputSlot,
 	}, s, tx)
-	if input.Empty() || !matchingStacks(input, expectedInputs[0]) {
-		return fmt.Errorf("input item is not the same as expected input")
-	}
 	material, _ := h.itemInSlot(protocol.StackRequestSlotInfo{
 		Container: protocol.FullContainerName{ContainerID: protocol.ContainerSmithingTableMaterial},
 		Slot:      smithingMaterialSlot,
 	}, s, tx)
-	if !matchingStacks(material, expectedInputs[1]) {
-		return fmt.Errorf("material item is not the same as expected material")
-	}
 	template, _ := h.itemInSlot(protocol.StackRequestSlotInfo{
 		Container: protocol.FullContainerName{ContainerID: protocol.ContainerSmithingTableTemplate},
 		Slot:      smithingTemplateSlot,
 	}, s, tx)
-	if !matchingStacks(template, expectedInputs[2]) {
-		return fmt.Errorf("template item is not the same as expected template")
-	}
-
-	var upgrade world.Item
-	if transform, ok := craft.(recipe.SmithingTransform); ok {
-		upgrade = transform.Output()[0].Item()
-		if upgrade == nil {
-			return fmt.Errorf("smithing transform has no output item")
-		}
-	}
-	result, err := smithingResult(input, material, template, upgrade)
+	result, err := SmithingResultForRecipe(input, material, template, craft)
 	if err != nil {
 		return err
 	}
-	if result.Empty() {
-		return fmt.Errorf("smithing output is empty")
-	}
-
 	h.setItemInSlot(protocol.StackRequestSlotInfo{
 		Container: protocol.FullContainerName{ContainerID: protocol.ContainerSmithingTableInput},
 		Slot:      smithingInputSlot,
@@ -99,58 +66,98 @@ func SmithingResult(input, material, template item.Stack, upgrade world.Item) (i
 	return smithingResult(input, material, template, upgrade)
 }
 
+// SmithingResultForRecipe matches the inputs and returns the output for the given
+// smithing recipe. A transform can specify an empty template or addition slot.
+func SmithingResultForRecipe(input, material, template item.Stack, craft recipe.Recipe) (item.Stack, error) {
+	var upgrade world.Item
+	switch craft := craft.(type) {
+	case recipe.SmithingTransform:
+		output := craft.Output()
+		if len(output) != 1 || output[0].Empty() {
+			return item.Stack{}, fmt.Errorf("smithing transform has no output item")
+		}
+		upgrade = output[0].Item()
+	case recipe.SmithingTrim:
+	default:
+		return item.Stack{}, fmt.Errorf("not a smithing recipe")
+	}
+	expected := craft.Input()
+	if craft.Block() != "smithing_table" || len(expected) != 3 {
+		return item.Stack{}, fmt.Errorf("invalid smithing recipe")
+	}
+	for slot, stack := range [...]item.Stack{input, material, template} {
+		if match, _ := recipe.MatchingStacks(stack, expected[slot]); !match {
+			return item.Stack{}, fmt.Errorf("smithing input at index %d does not match recipe", slot)
+		}
+	}
+	return smithingResult(input, material, template, upgrade)
+}
+
 func smithingResult(input, material, template item.Stack, upgrade world.Item) (item.Stack, error) {
 	if input.Empty() || (upgrade == nil && (material.Empty() || template.Empty())) {
 		return item.Stack{}, fmt.Errorf("missing smithing ingredient")
 	}
-	if upgrade != nil {
-		type trimmedArmour interface {
-			item.Trimmable
-			ArmourTrim() item.ArmourTrim
+	if upgrade == nil {
+		var err error
+		upgrade, err = smithingTrim(input, material, template)
+		if err != nil {
+			return item.Stack{}, err
 		}
-		source, fromArmour := input.Item().(trimmedArmour)
-		target, toArmour := upgrade.(trimmedArmour)
-		if fromArmour && toArmour && target.ArmourTrim().Zero() {
-			if trim := source.ArmourTrim(); !trim.Zero() {
-				trimmed := previewTrim(target, trim)
-				trimmedType, upgradeType := reflect.TypeOf(trimmed), reflect.TypeOf(upgrade)
-				switch {
-				case trimmedType == upgradeType:
-					upgrade = trimmed
-				case trimmedType != nil && reflect.PointerTo(trimmedType) == upgradeType:
-					ptr := reflect.New(trimmedType)
-					ptr.Elem().Set(reflect.ValueOf(trimmed))
-					upgrade = ptr.Interface().(world.Item)
-				}
-			}
-		}
-		return input.Preview(upgrade, 1), nil
+	} else {
+		upgrade = preserveArmourTrim(input.Item(), upgrade)
 	}
+	if upgrade == nil {
+		return item.Stack{}, fmt.Errorf("smithing output is empty")
+	}
+	result := input.Preview(upgrade, 1)
+	if result.Empty() {
+		return item.Stack{}, fmt.Errorf("smithing output is empty")
+	}
+	return result, nil
+}
+
+func preserveArmourTrim(input, upgrade world.Item) world.Item {
+	type trimmedArmour interface {
+		item.Trimmable
+		ArmourTrim() item.ArmourTrim
+	}
+	source, fromArmour := input.(trimmedArmour)
+	target, toArmour := upgrade.(trimmedArmour)
+	if !fromArmour || !toArmour || !target.ArmourTrim().Zero() {
+		return upgrade
+	}
+	trim := source.ArmourTrim()
+	if trim.Zero() {
+		return upgrade
+	}
+	trimmed := item.CloneForPreview(upgrade).(item.Trimmable).WithTrim(trim)
+	trimmedType, upgradeType := reflect.TypeOf(trimmed), reflect.TypeOf(upgrade)
+	switch {
+	case trimmedType == upgradeType:
+		return trimmed
+	case trimmedType != nil && reflect.PointerTo(trimmedType) == upgradeType:
+		ptr := reflect.New(trimmedType)
+		ptr.Elem().Set(reflect.ValueOf(trimmed))
+		return ptr.Interface().(world.Item)
+	default:
+		return upgrade
+	}
+}
+
+func smithingTrim(input, material, template item.Stack) (world.Item, error) {
 	var trim item.ArmourTrim
 	if t, ok := template.Item().(item.SmithingTemplate); ok {
 		trim.Template = t.Template
 	} else {
-		return item.Stack{}, fmt.Errorf("template item is not a smithing template")
+		return nil, fmt.Errorf("template item is not a smithing template")
 	}
 	var ok bool
 	if trim.Material, ok = material.Item().(item.ArmourTrimMaterial); !ok {
-		return item.Stack{}, fmt.Errorf("material item is not an armour trim material")
+		return nil, fmt.Errorf("material item is not an armour trim material")
 	}
-	trimmable, ok := input.Item().(item.Trimmable)
+	trimmable, ok := item.CloneForPreview(input.Item()).(item.Trimmable)
 	if !ok {
-		return item.Stack{}, fmt.Errorf("input item is not trimmable")
+		return nil, fmt.Errorf("input item is not trimmable")
 	}
-	return input.Preview(previewTrim(trimmable, trim), 1), nil
-}
-
-// A custom pointer receiver can set the trim in place. Keep the input and the
-// recipe output, shared by every player, out of that call.
-func previewTrim(target item.Trimmable, trim item.ArmourTrim) world.Item {
-	v := reflect.ValueOf(target)
-	if v.Kind() == reflect.Pointer {
-		detached := reflect.New(v.Type().Elem())
-		detached.Elem().Set(v.Elem())
-		target = detached.Interface().(item.Trimmable)
-	}
-	return target.WithTrim(trim)
+	return trimmable.WithTrim(trim), nil
 }
