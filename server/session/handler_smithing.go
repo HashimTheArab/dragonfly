@@ -39,21 +39,21 @@ func (h *ItemStackRequestHandler) handleSmithing(a *protocol.CraftRecipeStackReq
 		Container: protocol.FullContainerName{ContainerID: protocol.ContainerSmithingTableInput},
 		Slot:      smithingInputSlot,
 	}, s, tx)
-	if !matchingStacks(input, expectedInputs[0]) {
+	if input.Empty() || !matchingStacks(input, expectedInputs[0]) {
 		return fmt.Errorf("input item is not the same as expected input")
 	}
 	material, _ := h.itemInSlot(protocol.StackRequestSlotInfo{
 		Container: protocol.FullContainerName{ContainerID: protocol.ContainerSmithingTableMaterial},
 		Slot:      smithingMaterialSlot,
 	}, s, tx)
-	if !matchingStacks(material, expectedInputs[1]) {
+	if material.Empty() || !matchingStacks(material, expectedInputs[1]) {
 		return fmt.Errorf("material item is not the same as expected material")
 	}
 	template, _ := h.itemInSlot(protocol.StackRequestSlotInfo{
 		Container: protocol.FullContainerName{ContainerID: protocol.ContainerSmithingTableTemplate},
 		Slot:      smithingTemplateSlot,
 	}, s, tx)
-	if !matchingStacks(template, expectedInputs[2]) {
+	if template.Empty() || !matchingStacks(template, expectedInputs[2]) {
 		return fmt.Errorf("template item is not the same as expected template")
 	}
 
@@ -71,24 +71,39 @@ func (h *ItemStackRequestHandler) handleSmithing(a *protocol.CraftRecipeStackReq
 		Slot:      smithingTemplateSlot,
 	}, template.Grow(-1), s, tx)
 
-	// Only one input item is consumed above, so only one may be produced: input.WithItem keeps the count of the whole
-	// input stack.
-	result := input.Grow(1 - input.Count())
-	if _, ok = craft.(recipe.SmithingTrim); ok {
-		var trim item.ArmourTrim
-		if t, ok := template.Item().(item.SmithingTemplate); ok {
-			trim.Template = t.Template
-		} else {
-			return fmt.Errorf("template item is not a smithing template")
-		}
-		if trim.Material, ok = material.Item().(item.ArmourTrimMaterial); !ok {
-			return fmt.Errorf("material item is not an armour trim material")
-		}
-		trimmable, ok := input.Item().(item.Trimmable)
-		if !ok {
-			return fmt.Errorf("input item is not trimmable")
-		}
-		return h.createResults(s, tx, result.WithItem(trimmable.WithTrim(trim)))
+	var upgrade world.Item
+	if _, transform := craft.(recipe.SmithingTransform); transform {
+		upgrade = craft.Output()[0].Item()
 	}
-	return h.createResults(s, tx, result.WithItem(craft.Output()[0].Item()))
+	result, err := SmithingResult(input, material, template, upgrade)
+	if err != nil {
+		return err
+	}
+	return h.createResults(s, tx, result)
+}
+
+// SmithingResult applies a matched upgrade to one input item. A nil upgrade applies the template's trim.
+func SmithingResult(input, material, template item.Stack, upgrade world.Item) (item.Stack, error) {
+	if input.Empty() || material.Empty() || template.Empty() {
+		return item.Stack{}, fmt.Errorf("missing smithing ingredient")
+	}
+	result := input.Grow(1 - input.Count())
+	if upgrade != nil {
+		return result.WithItem(upgrade), nil
+	}
+	var trim item.ArmourTrim
+	if t, ok := template.Item().(item.SmithingTemplate); ok {
+		trim.Template = t.Template
+	} else {
+		return item.Stack{}, fmt.Errorf("template item is not a smithing template")
+	}
+	var ok bool
+	if trim.Material, ok = material.Item().(item.ArmourTrimMaterial); !ok {
+		return item.Stack{}, fmt.Errorf("material item is not an armour trim material")
+	}
+	trimmable, ok := input.Item().(item.Trimmable)
+	if !ok {
+		return item.Stack{}, fmt.Errorf("input item is not trimmable")
+	}
+	return result.WithItem(trimmable.WithTrim(trim)), nil
 }

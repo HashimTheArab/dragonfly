@@ -316,51 +316,55 @@ func (s *Session) invByID(id int32, tx *world.Tx) (*inventory.Inventory, bool) {
 		if id == protocol.ContainerLevelEntity {
 			return s.openedWindow.Load(), true
 		}
-		if source, ok := tx.Block(*s.openedPos.Load()).(block.ContainerSource); ok &&
+		opened := tx.Block(*s.openedPos.Load())
+		if source, ok := opened.(block.ContainerSource); ok &&
 			int32(source.ContainerSourceID()) == id {
 			return s.openedWindow.Load(), true
 		}
+		for _, input := range WorkstationInputs(specialContainerType(opened)) {
+			if int32(input.ContainerID) == id {
+				return s.ui, true
+			}
+		}
 		switch id {
-		case protocol.ContainerBeaconPayment:
-			if _, beacon := tx.Block(*s.openedPos.Load()).(block.Beacon); beacon {
-				return s.ui, true
-			}
 		case protocol.ContainerBrewingStandInput, protocol.ContainerBrewingStandResult, protocol.ContainerBrewingStandFuel:
-			if _, brewingStand := tx.Block(*s.openedPos.Load()).(block.BrewingStand); brewingStand {
+			if _, brewingStand := opened.(block.BrewingStand); brewingStand {
 				return s.openedWindow.Load(), true
-			}
-		case protocol.ContainerAnvilInput, protocol.ContainerAnvilMaterial:
-			if _, anvil := tx.Block(*s.openedPos.Load()).(block.Anvil); anvil {
-				return s.ui, true
-			}
-		case protocol.ContainerSmithingTableTemplate, protocol.ContainerSmithingTableInput, protocol.ContainerSmithingTableMaterial:
-			if _, smithing := tx.Block(*s.openedPos.Load()).(block.SmithingTable); smithing {
-				return s.ui, true
-			}
-		case protocol.ContainerLoomInput, protocol.ContainerLoomDye, protocol.ContainerLoomMaterial:
-			if _, loom := tx.Block(*s.openedPos.Load()).(block.Loom); loom {
-				return s.ui, true
-			}
-		case protocol.ContainerStonecutterInput:
-			if _, ok := tx.Block(*s.openedPos.Load()).(block.Stonecutter); ok {
-				return s.ui, true
-			}
-		case protocol.ContainerGrindstoneInput, protocol.ContainerGrindstoneAdditional:
-			if _, ok := tx.Block(*s.openedPos.Load()).(block.Grindstone); ok {
-				return s.ui, true
-			}
-		case protocol.ContainerEnchantingInput, protocol.ContainerEnchantingMaterial:
-			if _, enchanting := tx.Block(*s.openedPos.Load()).(block.EnchantingTable); enchanting {
-				return s.ui, true
 			}
 		case protocol.ContainerFurnaceIngredient, protocol.ContainerFurnaceFuel, protocol.ContainerFurnaceResult,
 			protocol.ContainerBlastFurnaceIngredient, protocol.ContainerSmokerIngredient:
-			if _, ok := tx.Block(*s.openedPos.Load()).(smelter); ok {
+			if _, ok := opened.(smelter); ok {
 				return s.openedWindow.Load(), true
 			}
 		}
 	}
 	return nil, false
+}
+
+// WorkstationInput identifies an input in the player's shared UI inventory.
+type WorkstationInput struct {
+	ContainerID, Slot byte
+}
+
+// WorkstationInputs returns the input bindings of a ContainerOpen window type.
+func WorkstationInputs(window byte) []WorkstationInput {
+	switch window {
+	case protocol.ContainerTypeAnvil:
+		return []WorkstationInput{{protocol.ContainerAnvilInput, anvilInputSlot}, {protocol.ContainerAnvilMaterial, anvilMaterialSlot}}
+	case protocol.ContainerTypeGrindstone:
+		return []WorkstationInput{{protocol.ContainerGrindstoneInput, grindstoneFirstInputSlot}, {protocol.ContainerGrindstoneAdditional, grindstoneSecondInputSlot}}
+	case protocol.ContainerTypeSmithingTable:
+		return []WorkstationInput{{protocol.ContainerSmithingTableInput, smithingInputSlot}, {protocol.ContainerSmithingTableMaterial, smithingMaterialSlot}, {protocol.ContainerSmithingTableTemplate, smithingTemplateSlot}}
+	case protocol.ContainerTypeStonecutter:
+		return []WorkstationInput{{protocol.ContainerStonecutterInput, stonecutterInputSlot}}
+	case protocol.ContainerTypeEnchantment:
+		return []WorkstationInput{{protocol.ContainerEnchantingInput, enchantingInputSlot}, {protocol.ContainerEnchantingMaterial, enchantingLapisSlot}}
+	case protocol.ContainerTypeLoom:
+		return []WorkstationInput{{protocol.ContainerLoomInput, loomInputSlot}, {protocol.ContainerLoomDye, loomDyeSlot}, {protocol.ContainerLoomMaterial, loomPatternSlot}}
+	case protocol.ContainerTypeBeacon:
+		return []WorkstationInput{{protocol.ContainerBeaconPayment, beaconInputSlot}}
+	}
+	return nil
 }
 
 // Disconnect disconnects the client and ultimately closes the session. If the message passed is non-empty,

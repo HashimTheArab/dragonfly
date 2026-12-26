@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/df-mc/dragonfly/server/item"
+	"github.com/df-mc/dragonfly/server/item/enchantment"
 	"github.com/df-mc/dragonfly/server/item/inventory"
 	"github.com/df-mc/dragonfly/server/item/recipe"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -66,5 +67,26 @@ func TestHandleCraft_ValidatesWholeGridBeforeConsumption(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestWorkstationResults(t *testing.T) {
+	sword := item.NewStack(item.Sword{Tier: item.ToolTierDiamond}, 1).Damage(10)
+	diamonds := item.NewStack(item.Diamond{}, 3)
+	repaired, left, cost, err := AnvilResult(sword, diamonds, []string{"Keep"}, 0)
+	if err != nil || cost != 2 || left.Count() != 2 || repaired.CustomName() != "Keep" || repaired.Durability() != sword.MaxDurability() {
+		t.Fatalf("anvil = %v, remaining %v, cost %d, error %v", repaired, left, cost, err)
+	}
+	if _, _, _, err := AnvilResult(sword, item.Stack{}, []string{"Keep"}, -1); err == nil {
+		t.Fatal("accepted a negative name index")
+	}
+	book := item.NewStack(item.EnchantedBook{}, 1).WithEnchantments(item.NewEnchantment(enchantment.Sharpness, 1))
+	plain, before, err := GrindstoneResult(item.Stack{}, book)
+	if _, ok := plain.Item().(item.Book); !ok || err != nil || len(before.Enchantments()) != 1 || len(plain.Enchantments()) != 0 {
+		t.Fatalf("grindstone = %v, before %v, error %v", plain, before, err)
+	}
+	upgraded, err := SmithingResult(repaired, item.NewStack(item.NetheriteIngot{}, 1), item.NewStack(item.SmithingTemplate{Template: item.TemplateNetheriteUpgrade()}, 1), item.Sword{Tier: item.ToolTierNetherite})
+	if err != nil || upgraded.CustomName() != "Keep" || upgraded.Item() != (item.Sword{Tier: item.ToolTierNetherite}) {
+		t.Fatalf("smithing = %v, error %v", upgraded, err)
 	}
 }

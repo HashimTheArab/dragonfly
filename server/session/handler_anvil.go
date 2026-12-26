@@ -3,6 +3,7 @@ package session
 import (
 	"fmt"
 	"math/rand/v2"
+	"reflect"
 
 	"github.com/df-mc/dragonfly/server/block"
 	"github.com/df-mc/dragonfly/server/item"
@@ -20,7 +21,7 @@ const (
 
 // handleCraftRecipeOptional handles the CraftRecipeOptional request action, sent when taking a result from an anvil
 // menu. It also contains information such as the new name of the item and the multi-recipe network ID.
-func (h *ItemStackRequestHandler) handleCraftRecipeOptional(a *protocol.CraftRecipeOptionalStackRequestAction, s *Session, filterStrings []string, co Controllable, tx *world.Tx) (err error) {
+func (h *ItemStackRequestHandler) handleCraftRecipeOptional(a *protocol.CraftRecipeOptionalStackRequestAction, s *Session, filterStrings []string, co Controllable, tx *world.Tx) error {
 	// First check if there actually is an anvil opened.
 	if !s.containerOpened.Load() {
 		return fmt.Errorf("no anvil container opened")
@@ -31,83 +32,17 @@ func (h *ItemStackRequestHandler) handleCraftRecipeOptional(a *protocol.CraftRec
 	if !ok {
 		return fmt.Errorf("no anvil container opened")
 	}
-	if index := int(a.FilterStringIndex); len(filterStrings) > 0 && (index < 0 || index >= len(filterStrings)) {
-		return fmt.Errorf("filter string index %v is out of bounds", a.FilterStringIndex)
-	}
-
 	input, _ := h.itemInSlot(protocol.StackRequestSlotInfo{
 		Container: protocol.FullContainerName{ContainerID: protocol.ContainerAnvilInput},
 		Slot:      anvilInputSlot,
 	}, s, tx)
-	if input.Empty() {
-		return fmt.Errorf("no item in input input slot")
-	}
 	material, _ := h.itemInSlot(protocol.StackRequestSlotInfo{
 		Container: protocol.FullContainerName{ContainerID: protocol.ContainerAnvilMaterial},
 		Slot:      anvilMaterialSlot,
 	}, s, tx)
-	result := input
-
-	// The sum of the input's anvil cost as well as the material's anvil cost.
-	anvilCost := input.AnvilCost()
-	if !material.Empty() {
-		anvilCost += material.AnvilCost()
-	}
-
-	// The material input may be empty (if the player is only renaming, for example).
-	var actionCost, renameCost, repairCount int
-	if !material.Empty() {
-		// First check if we are trying to repair the item with a material.
-		if repairable, ok := input.Item().(item.Repairable); ok && repairable.RepairableBy(material) {
-			result, actionCost, repairCount, err = repairItemWithMaterial(input, material, result)
-			if err != nil {
-				return err
-			}
-		} else {
-			_, book := material.Item().(item.EnchantedBook)
-			_, durable := input.Item().(item.Durable)
-
-			// Ensure that the input item is repairable, or the material item is an enchanted book. If not, this is an
-			// invalid scenario, and we should return an error.
-			enchantedBook := book && len(material.Enchantments()) > 0
-			if !enchantedBook && (input.Item() != material.Item() || !durable) {
-				return fmt.Errorf("input item is not repairable/same type or material item is not an enchanted book")
-			}
-
-			// If the material is another durable item, we just need to increase the durability of the result by the
-			// material's durability at 12%.
-			if durable && !enchantedBook {
-				result, actionCost = repairItemWithDurable(input, material, result)
-			}
-
-			// Merge enchantments on the material item onto the result item.
-			var hasCompatible, hasIncompatible bool
-			result, hasCompatible, hasIncompatible, actionCost = mergeEnchantments(input, material, result, actionCost, enchantedBook)
-
-			// If we don't have any compatible enchantments and the input item isn't durable, then this is an invalid
-			// scenario, and we should return an error.
-			if !durable && hasIncompatible && !hasCompatible {
-				return fmt.Errorf("no compatible enchantments but have incompatible ones")
-			}
-		}
-	}
-
-	// If we have a filter string, then the client is intending to rename the item.
-	if len(filterStrings) > 0 {
-		renameCost = 1
-		actionCost += renameCost
-		result = result.WithCustomName(filterStrings[int(a.FilterStringIndex)])
-	}
-
-	// Calculate the total cost. (action cost + anvil cost)
-	cost := actionCost + anvilCost
-	if cost <= 0 {
-		return fmt.Errorf("no action was taken")
-	}
-
-	// If our only action was renaming, the cost should never exceed 40.
-	if renameCost == actionCost && renameCost > 0 && cost >= 40 {
-		cost = 39
+	result, remaining, cost, err := AnvilResult(input, material, filterStrings, a.FilterStringIndex)
+	if err != nil {
+		return err
 	}
 
 	// We can bypass the "impossible cost" limit if we're in creative mode.
@@ -122,18 +57,6 @@ func (h *ItemStackRequestHandler) handleCraftRecipeOptional(a *protocol.CraftRec
 		return fmt.Errorf("not enough experience")
 	} else if !c {
 		co.SetExperienceLevel(level - cost)
-	}
-
-	// If we had a result item, we need to calculate the new anvil cost and update it on the item.
-	if !result.Empty() {
-		updatedAnvilCost := result.AnvilCost()
-		if !material.Empty() && updatedAnvilCost < material.AnvilCost() {
-			updatedAnvilCost = material.AnvilCost()
-		}
-		if renameCost != actionCost || renameCost == 0 {
-			updatedAnvilCost = updatedAnvilCost*2 + 1
-		}
-		result = result.WithAnvilCost(updatedAnvilCost)
 	}
 
 	// If we're not in creative mode, we have a 12% chance of the anvil degrading down one state. If that is the case, we
@@ -154,18 +77,102 @@ func (h *ItemStackRequestHandler) handleCraftRecipeOptional(a *protocol.CraftRec
 		Container: protocol.FullContainerName{ContainerID: protocol.ContainerAnvilInput},
 		Slot:      anvilInputSlot,
 	}, item.Stack{}, s, tx)
-	if repairCount > 0 {
-		h.setItemInSlot(protocol.StackRequestSlotInfo{
-			Container: protocol.FullContainerName{ContainerID: protocol.ContainerAnvilMaterial},
-			Slot:      anvilMaterialSlot,
-		}, material.Grow(-repairCount), s, tx)
-	} else {
-		h.setItemInSlot(protocol.StackRequestSlotInfo{
-			Container: protocol.FullContainerName{ContainerID: protocol.ContainerAnvilMaterial},
-			Slot:      anvilMaterialSlot,
-		}, item.Stack{}, s, tx)
-	}
+	h.setItemInSlot(protocol.StackRequestSlotInfo{
+		Container: protocol.FullContainerName{ContainerID: protocol.ContainerAnvilMaterial},
+		Slot:      anvilMaterialSlot,
+	}, remaining, s, tx)
 	return h.createResults(s, tx, result)
+}
+
+// AnvilResult returns the output, remaining material and level cost before game mode and experience checks.
+func AnvilResult(input, material item.Stack, filterStrings []string, filterIndex int32) (result, remaining item.Stack, cost int, err error) {
+	if index := int(filterIndex); len(filterStrings) > 0 && (index < 0 || index >= len(filterStrings)) {
+		return item.Stack{}, item.Stack{}, 0, fmt.Errorf("filter string index %v is out of bounds", filterIndex)
+	}
+
+	if input.Empty() {
+		return item.Stack{}, item.Stack{}, 0, fmt.Errorf("no item in input slot")
+	}
+	result = input
+
+	// The sum of the input's anvil cost as well as the material's anvil cost.
+	anvilCost := input.AnvilCost()
+	if !material.Empty() {
+		anvilCost += material.AnvilCost()
+	}
+
+	// The material input may be empty (if the player is only renaming, for example).
+	var actionCost, renameCost, repairCount int
+	if !material.Empty() {
+		// First check if we are trying to repair the item with a material.
+		if repairable, ok := input.Item().(item.Repairable); ok && repairable.RepairableBy(material) {
+			result, actionCost, repairCount, err = repairItemWithMaterial(input, material, result)
+			if err != nil {
+				return item.Stack{}, item.Stack{}, 0, err
+			}
+		} else {
+			_, book := material.Item().(item.EnchantedBook)
+			_, durable := input.Item().(item.Durable)
+
+			// Ensure that the input item is repairable, or the material item is an enchanted book. If not, this is an
+			// invalid scenario, and we should return an error.
+			enchantedBook := book && len(material.Enchantments()) > 0
+			if !enchantedBook && (!durable || !reflect.ValueOf(input.Item()).Comparable() || input.Item() != material.Item()) {
+				return item.Stack{}, item.Stack{}, 0, fmt.Errorf("input item is not repairable/same type or material item is not an enchanted book")
+			}
+
+			// If the material is another durable item, we just need to increase the durability of the result by the
+			// material's durability at 12%.
+			if durable && !enchantedBook {
+				result, actionCost = repairItemWithDurable(input, material, result)
+			}
+
+			// Merge enchantments on the material item onto the result item.
+			var hasCompatible, hasIncompatible bool
+			result, hasCompatible, hasIncompatible, actionCost = mergeEnchantments(input, material, result, actionCost, enchantedBook)
+
+			// If we don't have any compatible enchantments and the input item isn't durable, then this is an invalid
+			// scenario, and we should return an error.
+			if !durable && hasIncompatible && !hasCompatible {
+				return item.Stack{}, item.Stack{}, 0, fmt.Errorf("no compatible enchantments but have incompatible ones")
+			}
+		}
+	}
+
+	// If we have a filter string, then the client is intending to rename the item.
+	if len(filterStrings) > 0 {
+		renameCost = 1
+		actionCost += renameCost
+		result = result.WithCustomName(filterStrings[int(filterIndex)])
+	}
+
+	// Calculate the total cost. (action cost + anvil cost)
+	cost = actionCost + anvilCost
+	if cost <= 0 {
+		return item.Stack{}, item.Stack{}, 0, fmt.Errorf("no action was taken")
+	}
+
+	// If our only action was renaming, the cost should never exceed 40.
+	if renameCost == actionCost && renameCost > 0 && cost >= 40 {
+		cost = 39
+	}
+
+	// If we had a result item, we need to calculate the new anvil cost and update it on the item.
+	if !result.Empty() {
+		updatedAnvilCost := result.AnvilCost()
+		if !material.Empty() && updatedAnvilCost < material.AnvilCost() {
+			updatedAnvilCost = material.AnvilCost()
+		}
+		if renameCost != actionCost || renameCost == 0 {
+			updatedAnvilCost = updatedAnvilCost*2 + 1
+		}
+		result = result.WithAnvilCost(updatedAnvilCost)
+	}
+
+	if repairCount > 0 {
+		remaining = material.Grow(-repairCount)
+	}
+	return result, remaining, cost, nil
 }
 
 // repairItemWithMaterial is a helper function that repairs an item stack with a given material stack. It returns the new item

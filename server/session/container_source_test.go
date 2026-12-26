@@ -1,6 +1,7 @@
 package session
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/df-mc/dragonfly/server/block"
@@ -44,6 +45,40 @@ func TestSession_InventorySourceValidatesOpenedBlock(t *testing.T) {
 					t.Fatalf("invByID(%d) = %p, %t; want opened=%p, %t", test.id, got, ok, opened, test.want)
 				}
 			})
+		}
+	})
+}
+
+func TestSession_WorkstationInputBindings(t *testing.T) {
+	w := world.Config{Synchronous: true}.New()
+	t.Cleanup(func() { _ = w.Close() })
+	s := &Session{ui: inventory.New(54, nil)}
+	pos := cube.Pos{0, 64, 0}
+	s.openedPos.Store(&pos)
+	s.containerOpened.Store(true)
+	w.Do(func(tx *world.Tx) {
+		for _, tc := range []struct {
+			block           world.Block
+			window          byte
+			container, slot byte
+		}{
+			{block.Anvil{}, protocol.ContainerTypeAnvil, protocol.ContainerAnvilInput, 1},
+			{block.Grindstone{}, protocol.ContainerTypeGrindstone, protocol.ContainerGrindstoneAdditional, 17},
+			{block.Stonecutter{}, protocol.ContainerTypeStonecutter, protocol.ContainerStonecutterInput, 3},
+			{block.EnchantingTable{}, protocol.ContainerTypeEnchantment, protocol.ContainerEnchantingInput, 14},
+			{block.SmithingTable{}, protocol.ContainerTypeSmithingTable, protocol.ContainerSmithingTableInput, 51},
+		} {
+			tx.SetBlock(pos, tc.block, nil)
+			if !slices.Contains(WorkstationInputs(tc.window), WorkstationInput{tc.container, tc.slot}) {
+				t.Fatalf("no binding for %T slot %d", tc.block, tc.slot)
+			}
+			if inv, ok := s.invByID(int32(tc.container), tx); !ok || inv != s.ui {
+				t.Fatalf("%T did not use UI inventory", tc.block)
+			}
+			tx.SetBlock(pos, block.Stone{}, nil)
+			if _, ok := s.invByID(int32(tc.container), tx); ok {
+				t.Fatal("accepted workstation input after block replacement")
+			}
 		}
 	})
 }
