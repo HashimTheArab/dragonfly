@@ -2,6 +2,7 @@ package session
 
 import (
 	"fmt"
+
 	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/item/recipe"
 	"github.com/df-mc/dragonfly/server/world"
@@ -46,18 +47,32 @@ func (h *ItemStackRequestHandler) handleSmithing(a *protocol.CraftRecipeStackReq
 		Container: protocol.FullContainerName{ContainerID: protocol.ContainerSmithingTableMaterial},
 		Slot:      smithingMaterialSlot,
 	}, s, tx)
-	if material.Empty() || !matchingStacks(material, expectedInputs[1]) {
+	if !matchingStacks(material, expectedInputs[1]) {
 		return fmt.Errorf("material item is not the same as expected material")
 	}
 	template, _ := h.itemInSlot(protocol.StackRequestSlotInfo{
 		Container: protocol.FullContainerName{ContainerID: protocol.ContainerSmithingTableTemplate},
 		Slot:      smithingTemplateSlot,
 	}, s, tx)
-	if template.Empty() || !matchingStacks(template, expectedInputs[2]) {
+	if !matchingStacks(template, expectedInputs[2]) {
 		return fmt.Errorf("template item is not the same as expected template")
 	}
 
-	// Create the output using the input stack as reference and the recipe's output item type.
+	var upgrade world.Item
+	if transform, ok := craft.(recipe.SmithingTransform); ok {
+		upgrade = transform.Output()[0].Item()
+		if upgrade == nil {
+			return fmt.Errorf("smithing transform has no output item")
+		}
+	}
+	result, err := SmithingResult(input, material, template, upgrade)
+	if err != nil {
+		return err
+	}
+	if result.Empty() {
+		return fmt.Errorf("smithing output is empty")
+	}
+
 	h.setItemInSlot(protocol.StackRequestSlotInfo{
 		Container: protocol.FullContainerName{ContainerID: protocol.ContainerSmithingTableInput},
 		Slot:      smithingInputSlot,
@@ -71,25 +86,32 @@ func (h *ItemStackRequestHandler) handleSmithing(a *protocol.CraftRecipeStackReq
 		Slot:      smithingTemplateSlot,
 	}, template.Grow(-1), s, tx)
 
-	var upgrade world.Item
-	if _, transform := craft.(recipe.SmithingTransform); transform {
-		upgrade = craft.Output()[0].Item()
-	}
-	result, err := SmithingResult(input, material, template, upgrade)
-	if err != nil {
-		return err
-	}
 	return h.createResults(s, tx, result)
 }
 
-// SmithingResult applies a matched upgrade to one input item. A nil upgrade applies the template's trim.
+// SmithingResult applies a matched upgrade to one input item. With an upgrade,
+// material and template may be empty if the recipe does not require them.
+// A nil upgrade applies the template's trim and requires all three inputs.
 func SmithingResult(input, material, template item.Stack, upgrade world.Item) (item.Stack, error) {
-	if input.Empty() || material.Empty() || template.Empty() {
+	if input.Empty() {
 		return item.Stack{}, fmt.Errorf("missing smithing ingredient")
 	}
-	result := input.Grow(1 - input.Count())
 	if upgrade != nil {
-		return result.WithItem(upgrade), nil
+		type trimmedArmour interface {
+			item.Trimmable
+			ArmourTrim() item.ArmourTrim
+		}
+		source, fromArmour := input.Item().(trimmedArmour)
+		target, toArmour := upgrade.(trimmedArmour)
+		if fromArmour && toArmour && target.ArmourTrim().Zero() {
+			if trim := source.ArmourTrim(); !trim.Zero() {
+				upgrade = target.WithTrim(trim)
+			}
+		}
+		return input.Preview(upgrade, 1), nil
+	}
+	if material.Empty() || template.Empty() {
+		return item.Stack{}, fmt.Errorf("missing smithing ingredient")
 	}
 	var trim item.ArmourTrim
 	if t, ok := template.Item().(item.SmithingTemplate); ok {
@@ -105,5 +127,5 @@ func SmithingResult(input, material, template item.Stack, upgrade world.Item) (i
 	if !ok {
 		return item.Stack{}, fmt.Errorf("input item is not trimmable")
 	}
-	return result.WithItem(trimmable.WithTrim(trim)), nil
+	return input.Preview(trimmable.WithTrim(trim), 1), nil
 }

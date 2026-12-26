@@ -94,6 +94,10 @@ func (l Leggings) WithTrim(trim ArmourTrim) world.Item {
 	return l
 }
 
+func (l Leggings) ArmourTrim() ArmourTrim {
+	return l.Trim
+}
+
 // EncodeItem ...
 func (l Leggings) EncodeItem() (name string, meta int16) {
 	return "minecraft:" + l.Tier.Name() + "_leggings", 0

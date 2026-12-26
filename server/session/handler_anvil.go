@@ -148,7 +148,7 @@ func AnvilResult(input, material item.Stack, filterStrings []string, filterIndex
 
 	// Calculate the total cost. (action cost + anvil cost)
 	cost = actionCost + anvilCost
-	if cost <= 0 {
+	if actionCost <= 0 || cost <= 0 {
 		return item.Stack{}, item.Stack{}, 0, fmt.Errorf("no action was taken")
 	}
 
@@ -170,9 +170,9 @@ func AnvilResult(input, material item.Stack, filterStrings []string, filterIndex
 	}
 
 	if repairCount > 0 {
-		remaining = material.Grow(-repairCount)
+		remaining = material.Preview(nil, material.Count()-repairCount)
 	}
-	return result, remaining, cost, nil
+	return result.Preview(nil, result.Count()), remaining, cost, nil
 }
 
 // repairItemWithMaterial is a helper function that repairs an item stack with a given material stack. It returns the new item

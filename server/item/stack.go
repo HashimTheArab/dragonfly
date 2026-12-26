@@ -16,7 +16,8 @@ import (
 // Stack represents a stack of items. The stack shares the same item type and has a count which specifies the
 // size of the stack.
 type Stack struct {
-	id int32
+	id        int32
+	previewID *atomic.Int32
 
 	item  world.Item
 	count int
@@ -73,6 +74,7 @@ func (s Stack) Grow(n int) Stack {
 		s.count = 0
 	}
 	s.id = newID()
+	s.previewID = nil
 	return s
 }
 
@@ -400,8 +402,23 @@ func (s Stack) WithAnvilCost(anvilCost int) Stack {
 // properties from s to the new stack. Damage to an item, enchantments and anvil
 // costs are only copied if they are still applicable to the new item type.
 func (s Stack) WithItem(t world.Item) Stack {
-	cp := NewStack(t, s.count).
-		Damage(s.damage).
+	return s.copyPropertiesTo(NewStack(t, s.count))
+}
+
+// Preview copies the stack at the given count, optionally replacing its item
+// as WithItem does. A network ID is assigned only when one is requested.
+func (s Stack) Preview(t world.Item, count int) Stack {
+	s.count = max(0, count)
+	if t != nil {
+		s = s.copyPropertiesTo(Stack{item: t, count: s.count})
+	}
+	s.lore = slices.Clone(s.lore)
+	s.id, s.previewID = 0, new(atomic.Int32)
+	return s
+}
+
+func (s Stack) copyPropertiesTo(cp Stack) Stack {
+	cp = cp.Damage(s.damage).
 		WithCustomName(s.customName).
 		WithLore(s.lore...).
 		WithForcedEnchantments(s.Enchantments()...).
@@ -435,6 +452,7 @@ func (s Stack) AddStack(s2 Stack) (a, b Stack) {
 
 	s.count, s2.count = s.count+diff, s2.count-diff
 	s.id, s2.id = newID(), newID()
+	s.previewID, s2.previewID = nil, nil
 	return s, s2
 }
 
@@ -519,7 +537,14 @@ func id(s Stack) int32 {
 	if s.Empty() {
 		return 0
 	}
-	return s.id
+	if s.previewID == nil {
+		return s.id
+	}
+	if existing := s.previewID.Load(); existing != 0 {
+		return existing
+	}
+	s.previewID.CompareAndSwap(0, newID())
+	return s.previewID.Load()
 }
 
 // format is a utility function to format a list of Values to have spaces between them, but no newline at the

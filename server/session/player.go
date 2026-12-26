@@ -349,6 +349,12 @@ type WorkstationInput struct {
 // WorkstationInputs returns the input bindings of a ContainerOpen window type.
 func WorkstationInputs(window byte) []WorkstationInput {
 	switch window {
+	case protocol.ContainerTypeWorkbench:
+		inputs := make([]WorkstationInput, CraftingGridSizeLarge)
+		for slot := range inputs {
+			inputs[slot] = WorkstationInput{protocol.ContainerCraftingInput, byte(CraftingGridLargeOffset + slot)}
+		}
+		return inputs
 	case protocol.ContainerTypeAnvil:
 		return []WorkstationInput{{protocol.ContainerAnvilInput, anvilInputSlot}, {protocol.ContainerAnvilMaterial, anvilMaterialSlot}}
 	case protocol.ContainerTypeGrindstone:

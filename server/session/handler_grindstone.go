@@ -88,7 +88,8 @@ func GrindstoneResult(firstInput, secondInput item.Stack) (item.Stack, item.Stac
 		resultStack = resultStack.WithDurability(firstDurability + secondDurability + maxDurability*5/100)
 	}
 
-	return stripPossibleEnchantments(resultStack), resultStack, nil
+	result := stripPossibleEnchantments(resultStack)
+	return result.Preview(nil, result.Count()), resultStack.Preview(nil, resultStack.Count()), nil
 }
 
 // curseEnchantment represents an enchantment that may be a curse enchantment.

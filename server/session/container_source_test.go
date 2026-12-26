@@ -50,6 +50,24 @@ func TestSession_InventorySourceValidatesOpenedBlock(t *testing.T) {
 }
 
 func TestSession_WorkstationInputBindings(t *testing.T) {
+	window := specialContainerType(block.CraftingTable{})
+	if window != protocol.ContainerTypeWorkbench {
+		t.Fatalf("crafting table window = %d, want workbench", window)
+	}
+	want := []WorkstationInput{
+		{protocol.ContainerCraftingInput, 32},
+		{protocol.ContainerCraftingInput, 33},
+		{protocol.ContainerCraftingInput, 34},
+		{protocol.ContainerCraftingInput, 35},
+		{protocol.ContainerCraftingInput, 36},
+		{protocol.ContainerCraftingInput, 37},
+		{protocol.ContainerCraftingInput, 38},
+		{protocol.ContainerCraftingInput, 39},
+		{protocol.ContainerCraftingInput, 40},
+	}
+	if got := WorkstationInputs(window); !slices.Equal(got, want) {
+		t.Errorf("workbench inputs = %v, want %v", got, want)
+	}
 	w := world.Config{Synchronous: true}.New()
 	t.Cleanup(func() { _ = w.Close() })
 	s := &Session{ui: inventory.New(54, nil)}
