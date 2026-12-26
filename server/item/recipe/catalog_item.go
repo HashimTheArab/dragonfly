@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unique"
 
 	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/world"
@@ -156,7 +155,14 @@ type catalogReference struct {
 
 type catalogStorage struct{ start, end uintptr }
 
-var catalogStringHandle = reflect.TypeFor[unique.Handle[string]]()
+// Interned strings share immutable storage even when the string type is named.
+func isInternedString(t reflect.Type) bool {
+	if t.PkgPath() != "unique" || !strings.HasPrefix(t.Name(), "Handle[") {
+		return false
+	}
+	value, ok := t.MethodByName("Value")
+	return ok && value.Type.NumOut() == 1 && value.Type.Out(0).Kind() == reflect.String
+}
 
 func catalogItemsShareStorage(decoded, original, other world.Item) bool {
 	seen := make(map[catalogReference]bool)
@@ -218,7 +224,7 @@ func catalogStorageRanges(v reflect.Value, seen map[catalogReference]bool, out [
 			out = catalogStorageRanges(v.Index(i), seen, out)
 		}
 	case reflect.Struct:
-		if v.Type() == catalogStringHandle {
+		if isInternedString(v.Type()) {
 			return out
 		}
 		for i := range v.NumField() {
@@ -311,7 +317,7 @@ func cloneCatalogValue(v reflect.Value, active map[catalogReference]bool) reflec
 func hasValueState(v reflect.Value) bool {
 	switch v.Kind() {
 	case reflect.Struct:
-		if v.Type() == catalogStringHandle {
+		if isInternedString(v.Type()) {
 			return true
 		}
 		for i := range v.NumField() {

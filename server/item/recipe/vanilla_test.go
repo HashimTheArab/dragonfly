@@ -259,10 +259,10 @@ func TestVanillaCraftingRecipes_DetectsRegisteredItemsInDecodedBundle(t *testing
 	world.RegisterItem(mutable)
 	world.RegisterItem(fresh)
 	world.RegisterItem(&catalogTestStackBundle{
-		name: unique.Make("minecraft:bundle"), stored: []item.Stack{item.NewStack(fresh, 1)},
+		name: unique.Make(catalogTestBundleName("minecraft:bundle")), stored: []item.Stack{item.NewStack(fresh, 1)},
 	})
 	world.RegisterItem(&catalogTestStackBundle{
-		name: unique.Make("minecraft:blue_bundle"), stored: []item.Stack{item.NewStack(&catalogTestStoredMap{state: 1}, 1)},
+		name: unique.Make(catalogTestBundleName("minecraft:blue_bundle")), stored: []item.Stack{item.NewStack(&catalogTestStoredMap{state: 1}, 1)},
 	})
 	find := func() *catalogTestFreshStoredMap {
 		t.Helper()
@@ -329,20 +329,22 @@ func (*catalogTestFreshStoredMap) DecodeNBT(data map[string]any) any {
 	return &catalogTestFreshStoredMap{state: data["state"].(int32)}
 }
 
+type catalogTestBundleName string
+
 type catalogTestStackBundle struct {
-	name   unique.Handle[string]
+	name   unique.Handle[catalogTestBundleName]
 	stored []item.Stack
 }
 
-func (b *catalogTestStackBundle) EncodeItem() (string, int16) { return b.name.Value(), 0 }
+func (b *catalogTestStackBundle) EncodeItem() (string, int16) { return string(b.name.Value()), 0 }
 
 func (b *catalogTestStackBundle) EncodeNBT() map[string]any {
-	return map[string]any{"name": b.name.Value(), "stored": item.WriteNBT(b.stored[0], true)}
+	return map[string]any{"name": string(b.name.Value()), "stored": item.WriteNBT(b.stored[0], true)}
 }
 
 func (*catalogTestStackBundle) DecodeNBT(data map[string]any) any {
 	return &catalogTestStackBundle{
-		name:   unique.Make(data["name"].(string)),
+		name:   unique.Make(catalogTestBundleName(data["name"].(string))),
 		stored: []item.Stack{item.ReadNBT(data["stored"].(map[string]any), nil)},
 	}
 }
