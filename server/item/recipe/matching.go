@@ -33,7 +33,7 @@ func MatchingStacks(has, expected Item) (match, ok bool) {
 			}
 			nameOne, metaOne := has.Item().EncodeItem()
 			nameTwo, metaTwo := expected.Item().EncodeItem()
-			return nameOne == nameTwo && (variants || metaOne == metaTwo), true
+			return nameOne == nameTwo && (variants || metaOne == metaTwo && has.NetworkMetadata() == expected.NetworkMetadata()), true
 		}
 	case ItemTag:
 		switch has := has.(type) {
