@@ -70,31 +70,38 @@ func TestSession_WorkstationInputBindings(t *testing.T) {
 	pos := cube.Pos{0, 64, 0}
 	s.openedPos.Store(&pos)
 	s.containerOpened.Store(true)
-	w.Do(func(tx *world.Tx) {
+	task := w.Do(func(tx *world.Tx) {
 		for _, tc := range []struct {
-			block           world.Block
-			window          byte
-			container, slot byte
+			block  world.Block
+			window byte
+			inputs []WorkstationInput
 		}{
-			{block.Anvil{}, protocol.ContainerTypeAnvil, protocol.ContainerAnvilInput, 1},
-			{block.Loom{}, protocol.ContainerTypeLoom, protocol.ContainerLoomInput, 9},
-			{block.Beacon{}, protocol.ContainerTypeBeacon, protocol.ContainerBeaconPayment, 27},
-			{block.Grindstone{}, protocol.ContainerTypeGrindstone, protocol.ContainerGrindstoneAdditional, 17},
-			{block.Stonecutter{}, protocol.ContainerTypeStonecutter, protocol.ContainerStonecutterInput, 3},
-			{block.EnchantingTable{}, protocol.ContainerTypeEnchantment, protocol.ContainerEnchantingInput, 14},
-			{block.SmithingTable{}, protocol.ContainerTypeSmithingTable, protocol.ContainerSmithingTableInput, 51},
+			{block.Anvil{}, protocol.ContainerTypeAnvil, []WorkstationInput{{protocol.ContainerAnvilInput, 1}, {protocol.ContainerAnvilMaterial, 2}}},
+			{block.Loom{}, protocol.ContainerTypeLoom, []WorkstationInput{{protocol.ContainerLoomInput, 9}, {protocol.ContainerLoomDye, 10}, {protocol.ContainerLoomMaterial, 11}}},
+			{block.Beacon{}, protocol.ContainerTypeBeacon, []WorkstationInput{{protocol.ContainerBeaconPayment, 27}}},
+			{block.Grindstone{}, protocol.ContainerTypeGrindstone, []WorkstationInput{{protocol.ContainerGrindstoneInput, 16}, {protocol.ContainerGrindstoneAdditional, 17}}},
+			{block.Stonecutter{}, protocol.ContainerTypeStonecutter, []WorkstationInput{{protocol.ContainerStonecutterInput, 3}}},
+			{block.EnchantingTable{}, protocol.ContainerTypeEnchantment, []WorkstationInput{{protocol.ContainerEnchantingInput, 14}, {protocol.ContainerEnchantingMaterial, 15}}},
+			{block.SmithingTable{}, protocol.ContainerTypeSmithingTable, []WorkstationInput{{protocol.ContainerSmithingTableInput, 51}, {protocol.ContainerSmithingTableMaterial, 52}, {protocol.ContainerSmithingTableTemplate, 53}}},
 		} {
-			tx.SetBlock(pos, tc.block, nil)
-			if !slices.Contains(WorkstationInputs(tc.window), WorkstationInput{tc.container, tc.slot}) {
-				t.Fatalf("no binding for %T slot %d", tc.block, tc.slot)
+			if got := WorkstationInputs(tc.window); !slices.Equal(got, tc.inputs) {
+				t.Fatalf("%T inputs = %v, want %v", tc.block, got, tc.inputs)
 			}
-			if inv, ok := s.invByID(int32(tc.container), tx); !ok || inv != s.ui {
-				t.Fatalf("%T did not use UI inventory", tc.block)
+			tx.SetBlock(pos, tc.block, nil)
+			for _, input := range tc.inputs {
+				if inv, ok := s.invByID(int32(input.ContainerID), tx); !ok || inv != s.ui {
+					t.Fatalf("%T input %v did not use UI inventory", tc.block, input)
+				}
 			}
 			tx.SetBlock(pos, block.Stone{}, nil)
-			if _, ok := s.invByID(int32(tc.container), tx); ok {
-				t.Fatal("accepted workstation input after block replacement")
+			for _, input := range tc.inputs {
+				if _, ok := s.invByID(int32(input.ContainerID), tx); ok {
+					t.Fatalf("accepted %T input %v after block replacement", tc.block, input)
+				}
 			}
 		}
 	})
+	if err := task.Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 }

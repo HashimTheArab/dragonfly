@@ -106,7 +106,8 @@ func experienceFromEnchantments(stack item.Stack) int {
 	return minExperience + rand.IntN(minExperience)
 }
 
-// StripPossibleEnchantments strips all enchantments possible, excluding curses.
+// StripPossibleEnchantments applies the live grindstone rules. The presence of
+// Curse marks a retained enchantment. Stack.WithoutEnchantments handles book conversion.
 func StripPossibleEnchantments(stack item.Stack) item.Stack {
 	for _, enchant := range stack.Enchantments() {
 		if _, ok := enchant.Type().(curseEnchantment); ok {
