@@ -1,23 +1,35 @@
 package model
 
 import (
+	"slices"
+
 	"github.com/cinnabar-mc/protocolgen/generated/data/block"
 	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/df-mc/dragonfly/server/world"
 )
 
-// SelectionBoxes returns the block-local boxes a player can point at. Connected
-// models depend on the current neighbours, while a gate's collision shape
-// extends above its outline when closed and disappears when open.
+// SelectionBoxes returns the block-local boxes a player can point at. The
+// caller can retain and modify the returned slice.
 func SelectionBoxes(b world.Block, pos cube.Pos, src world.BlockSource) []cube.BBox {
 	m := b.Model()
 	boxes := OutlineBoxes(m, pos, src)
-	if _, gate := m.(FenceGate); !gate && (len(boxes) > 1 || len(boxes) == 1 && boxes[0] != full) {
+	switch m.(type) {
+	case Fence, *Fence:
+		if _, ok := world.VanillaBlockProperties(b.EncodeBlock()); ok {
+			for i, box := range boxes {
+				boxes[i] = box.ExtendTowards(cube.FaceUp, 1-fenceHeight)
+			}
+		}
 		return boxes
+	case FenceGate:
+	default:
+		if len(boxes) > 1 || len(boxes) == 1 && boxes[0] != full {
+			return slices.Clone(boxes)
+		}
 	}
 	props, ok := world.VanillaBlockProperties(b.EncodeBlock())
 	if !ok {
-		return boxes
+		return slices.Clone(boxes)
 	}
 	outline, known := selectionShape(props.OutlineShape)
 	if len(outline) == 0 {
@@ -28,7 +40,7 @@ func SelectionBoxes(b world.Block, pos cube.Pos, src world.BlockSource) []cube.B
 		outline, known = selectionShape(props.VisualShape)
 	}
 	if !known {
-		return boxes
+		return slices.Clone(boxes)
 	}
 	return outline
 }
