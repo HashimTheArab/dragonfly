@@ -53,11 +53,10 @@ type potionContainerChangeRecipe struct {
 	Output  string    `nbt:"output"`
 }
 
-// registerVanilla can be called to register all vanilla recipes from the generated data files.
-// noinspection GoUnusedFunction
-//
-//lint:ignore U1000 Function is used through compiler directives.
-func registerVanilla() {
+// VanillaCraftingRecipes decodes the embedded crafting catalog without
+// registering recipes. Each call returns independent recipe inputs and outputs.
+// As with block lookups, callers must finalize world.DefaultBlockRegistry first.
+func VanillaCraftingRecipes() []Recipe {
 	var craftingRecipes struct {
 		Shaped            []shapedRecipe    `nbt:"shaped"`
 		Shapeless         []shapelessRecipe `nbt:"shapeless"`
@@ -68,12 +67,13 @@ func registerVanilla() {
 		panic(err)
 	}
 
+	var catalog []Recipe
 	for _, id := range craftingRecipes.Multi {
 		u, err := uuid.Parse(id)
 		if err != nil {
 			continue
 		}
-		Register(NewMulti(u))
+		catalog = append(catalog, NewMulti(u))
 	}
 
 	for _, s := range craftingRecipes.UserDataShapeless {
@@ -83,7 +83,7 @@ func registerVanilla() {
 			// This can be expected to happen, as some recipes contain blocks or items that aren't currently implemented.
 			continue
 		}
-		Register(UserDataShapeless{recipe{
+		catalog = append(catalog, UserDataShapeless{recipe{
 			input:    input,
 			output:   output,
 			block:    s.Block,
@@ -98,7 +98,7 @@ func registerVanilla() {
 			// This can be expected to happen, as some recipes contain blocks or items that aren't currently implemented.
 			continue
 		}
-		Register(Shapeless{recipe{
+		catalog = append(catalog, Shapeless{recipe{
 			input:    input,
 			output:   output,
 			block:    s.Block,
@@ -113,7 +113,7 @@ func registerVanilla() {
 			// This can be expected to happen - refer to the comment above.
 			continue
 		}
-		Register(Shaped{
+		catalog = append(catalog, Shaped{
 			shape: Shape{int(s.Width), int(s.Height)},
 			recipe: recipe{
 				input:    input,
@@ -122,6 +122,18 @@ func registerVanilla() {
 				priority: uint32(s.Priority),
 			},
 		})
+	}
+
+	return catalog
+}
+
+// registerVanilla can be called to register all vanilla recipes from the generated data files.
+// noinspection GoUnusedFunction
+//
+//lint:ignore U1000 Function is used through compiler directives.
+func registerVanilla() {
+	for _, r := range VanillaCraftingRecipes() {
+		Register(r)
 	}
 
 	var smithingRecipes []shapelessRecipe
