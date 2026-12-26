@@ -2,18 +2,23 @@ package session
 
 import (
 	"fmt"
+	"math"
+	"slices"
+
+	"github.com/df-mc/dragonfly/server/block"
 	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/item/creative"
 	"github.com/df-mc/dragonfly/server/item/inventory"
 	"github.com/df-mc/dragonfly/server/item/recipe"
 	"github.com/df-mc/dragonfly/server/world"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
-	"math"
-	"slices"
 )
 
 // handleCraft handles the CraftRecipe request action.
 func (h *ItemStackRequestHandler) handleCraft(a *protocol.CraftRecipeStackRequestAction, s *Session, tx *world.Tx) error {
+	if !s.craftingWindowValid(tx) {
+		return fmt.Errorf("no crafting table container opened")
+	}
 	craft, ok := s.recipes[a.RecipeNetworkID]
 	if !ok {
 		// Try dynamic recipes if no static recipe matches
@@ -58,6 +63,9 @@ func (h *ItemStackRequestHandler) handleCraft(a *protocol.CraftRecipeStackReques
 
 // handleAutoCraft handles the AutoCraftRecipe request action.
 func (h *ItemStackRequestHandler) handleAutoCraft(a *protocol.AutoCraftRecipeStackRequestAction, s *Session, tx *world.Tx) error {
+	if !s.craftingWindowValid(tx) {
+		return fmt.Errorf("no crafting table container opened")
+	}
 	craft, ok := s.recipes[a.RecipeNetworkID]
 	if !ok {
 		// Try dynamic recipes if no static recipe matches
@@ -153,9 +161,20 @@ func (h *ItemStackRequestHandler) handleCreativeCraft(a *protocol.CraftCreativeS
 	return h.createResults(s, tx, it)
 }
 
+func (s *Session) craftingWindowValid(tx *world.Tx) bool {
+	if s.openedContainerID.Load() != protocol.ContainerTypeWorkbench {
+		return true
+	}
+	if !s.containerOpened.Load() {
+		return false
+	}
+	_, ok := tx.Block(*s.openedPos.Load()).(block.CraftingTable)
+	return ok
+}
+
 // craftingSize gets the crafting size based on the opened container ID.
 func (s *Session) craftingSize() uint32 {
-	if s.openedContainerID.Load() == 1 {
+	if s.openedContainerID.Load() == protocol.ContainerTypeWorkbench {
 		return CraftingGridSizeLarge
 	}
 	return CraftingGridSizeSmall
@@ -163,7 +182,7 @@ func (s *Session) craftingSize() uint32 {
 
 // craftingOffset gets the crafting offset based on the opened container ID.
 func (s *Session) craftingOffset() uint32 {
-	if s.openedContainerID.Load() == 1 {
+	if s.openedContainerID.Load() == protocol.ContainerTypeWorkbench {
 		return CraftingGridLargeOffset
 	}
 	return CraftingGridSmallOffset

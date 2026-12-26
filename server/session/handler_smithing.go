@@ -2,6 +2,7 @@ package session
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/item/recipe"
@@ -65,7 +66,7 @@ func (h *ItemStackRequestHandler) handleSmithing(a *protocol.CraftRecipeStackReq
 			return fmt.Errorf("smithing transform has no output item")
 		}
 	}
-	result, err := SmithingResult(input, material, template, upgrade)
+	result, err := smithingResult(input, material, template, upgrade)
 	if err != nil {
 		return err
 	}
@@ -89,11 +90,17 @@ func (h *ItemStackRequestHandler) handleSmithing(a *protocol.CraftRecipeStackReq
 	return h.createResults(s, tx, result)
 }
 
-// SmithingResult applies a matched upgrade to one input item. With an upgrade,
-// material and template may be empty if the recipe does not require them.
-// A nil upgrade applies the template's trim and requires all three inputs.
+// SmithingResult applies a matched upgrade or, with a nil upgrade, the template's trim to one input item.
+// All three ingredients are required.
 func SmithingResult(input, material, template item.Stack, upgrade world.Item) (item.Stack, error) {
-	if input.Empty() {
+	if material.Empty() || template.Empty() {
+		return item.Stack{}, fmt.Errorf("missing smithing ingredient")
+	}
+	return smithingResult(input, material, template, upgrade)
+}
+
+func smithingResult(input, material, template item.Stack, upgrade world.Item) (item.Stack, error) {
+	if input.Empty() || (upgrade == nil && (material.Empty() || template.Empty())) {
 		return item.Stack{}, fmt.Errorf("missing smithing ingredient")
 	}
 	if upgrade != nil {
@@ -105,13 +112,19 @@ func SmithingResult(input, material, template item.Stack, upgrade world.Item) (i
 		target, toArmour := upgrade.(trimmedArmour)
 		if fromArmour && toArmour && target.ArmourTrim().Zero() {
 			if trim := source.ArmourTrim(); !trim.Zero() {
-				upgrade = target.WithTrim(trim)
+				trimmed := target.WithTrim(trim)
+				trimmedType, upgradeType := reflect.TypeOf(trimmed), reflect.TypeOf(upgrade)
+				switch {
+				case trimmedType == upgradeType:
+					upgrade = trimmed
+				case trimmedType != nil && reflect.PointerTo(trimmedType) == upgradeType:
+					ptr := reflect.New(trimmedType)
+					ptr.Elem().Set(reflect.ValueOf(trimmed))
+					upgrade = ptr.Interface().(world.Item)
+				}
 			}
 		}
 		return input.Preview(upgrade, 1), nil
-	}
-	if material.Empty() || template.Empty() {
-		return item.Stack{}, fmt.Errorf("missing smithing ingredient")
 	}
 	var trim item.ArmourTrim
 	if t, ok := template.Item().(item.SmithingTemplate); ok {

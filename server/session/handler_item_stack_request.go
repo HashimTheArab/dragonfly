@@ -87,7 +87,7 @@ func (h *ItemStackRequestHandler) handleRequest(req protocol.ItemStackRequest, s
 		case *protocol.BeaconPaymentStackRequestAction:
 			err = h.handleBeaconPayment(a, s, tx)
 		case *protocol.CraftRecipeStackRequestAction:
-			if s.containerOpened.Load() {
+			if s.containerOpened.Load() && s.openedContainerID.Load() != protocol.ContainerTypeWorkbench {
 				var special bool
 				switch tx.Block(*s.openedPos.Load()).(type) {
 				case block.SmithingTable:

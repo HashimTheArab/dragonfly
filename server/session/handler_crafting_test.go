@@ -6,15 +6,22 @@ import (
 
 	"github.com/df-mc/dragonfly/server/block"
 	"github.com/df-mc/dragonfly/server/block/cube"
+	"github.com/df-mc/dragonfly/server/entity"
 	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/item/enchantment"
 	"github.com/df-mc/dragonfly/server/item/inventory"
 	"github.com/df-mc/dragonfly/server/item/recipe"
 	"github.com/df-mc/dragonfly/server/world"
+	"github.com/go-gl/mathgl/mgl64"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
+	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
 
 func TestHandleCraft_ValidatesWholeGridBeforeConsumption(t *testing.T) {
+	w := world.Config{Synchronous: true}.New()
+	t.Cleanup(func() { _ = w.Close() })
+	pos := cube.Pos{0, 64, 0}
+	w.Do(func(tx *world.Tx) { tx.SetBlock(pos, block.CraftingTable{}, nil) })
 	apple, bread := item.NewStack(item.Apple{}, 1), item.NewStack(item.Bread{}, 1)
 	output := item.NewStack(item.Stick{}, 1)
 	for _, shapeless := range []bool{false, true} {
@@ -37,7 +44,9 @@ func TestHandleCraft_ValidatesWholeGridBeforeConsumption(t *testing.T) {
 					}
 					want := tt.ok || shapeless && tt.name == "wrong shape"
 					if large {
-						s.openedContainerID.Store(1)
+						s.openedContainerID.Store(protocol.ContainerTypeWorkbench)
+						s.containerOpened.Store(true)
+						s.openedPos.Store(&pos)
 					}
 					offset := int(s.craftingOffset())
 					for slot, st := range tt.cells {
@@ -47,7 +56,10 @@ func TestHandleCraft_ValidatesWholeGridBeforeConsumption(t *testing.T) {
 					}
 					before := s.ui.Slots()
 					h := &ItemStackRequestHandler{changes: make(map[byte]map[byte]changeInfo), responseChanges: make(map[int32]map[*inventory.Inventory]map[byte]responseChange)}
-					err := h.handleCraft(&protocol.CraftRecipeStackRequestAction{RecipeNetworkID: 1, NumberOfCrafts: 2}, s, nil)
+					var err error
+					w.Do(func(tx *world.Tx) {
+						err = h.handleCraft(&protocol.CraftRecipeStackRequestAction{RecipeNetworkID: 1, NumberOfCrafts: 2}, s, tx)
+					})
 					if (err == nil) != want {
 						t.Fatalf("err=%v, want success=%v", err, want)
 					}
@@ -73,6 +85,50 @@ func TestHandleCraft_ValidatesWholeGridBeforeConsumption(t *testing.T) {
 	}
 }
 
+func TestHandleCraft_ValidatesLiveWorkbench(t *testing.T) {
+	w := world.Config{Synchronous: true}.New()
+	t.Cleanup(func() { _ = w.Close() })
+	pos := cube.Pos{0, 64, 0}
+	input, output := item.NewStack(item.Apple{}, 1), item.NewStack(item.Stick{}, 1)
+	for _, tc := range []struct {
+		name   string
+		action protocol.StackRequestAction
+	}{
+		{"manual", &protocol.CraftRecipeStackRequestAction{RecipeNetworkID: 1, NumberOfCrafts: 1}},
+		{"automatic", &protocol.AutoCraftRecipeStackRequestAction{RecipeNetworkID: 1, NumberOfCrafts: 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Session{ui: inventory.New(54, nil), inv: inventory.New(36, nil), packets: make(chan packet.Packet, 4), recipes: map[uint32]recipe.Recipe{
+				1: recipe.NewShapeless([]recipe.Item{input}, output, "crafting_table"),
+			}}
+			h := &ItemStackRequestHandler{changes: make(map[byte]map[byte]changeInfo), responseChanges: make(map[int32]map[*inventory.Inventory]map[byte]responseChange)}
+			request := protocol.ItemStackRequest{RequestID: -1, Actions: []protocol.StackRequestAction{tc.action}}
+			w.Do(func(tx *world.Tx) {
+				tx.SetBlock(pos, block.CraftingTable{}, nil)
+				s.OpenBlockContainer(pos, tx)
+				_ = s.ui.SetItem(CraftingGridLargeOffset, input)
+				if err := h.handleRequest(request, s, tx, nil); err != nil {
+					t.Fatalf("craft at live workbench: %v", err)
+				}
+				result, _ := s.ui.Item(CraftingResult)
+				if result.Empty() {
+					t.Fatal("craft at live workbench produced no result")
+				}
+				_ = s.ui.SetItem(CraftingResult, item.Stack{})
+				_ = s.ui.SetItem(CraftingGridLargeOffset, input)
+				before := s.ui.Slots()
+				tx.SetBlock(pos, block.Stone{}, nil)
+				if err := h.handleRequest(request, s, tx, nil); err == nil {
+					t.Error("craft succeeded after the workbench was replaced")
+				}
+				if !reflect.DeepEqual(before, s.ui.Slots()) {
+					t.Error("craft changed the UI after the workbench was replaced")
+				}
+			})
+		})
+	}
+}
+
 func TestWorkstationResults(t *testing.T) {
 	sword := item.NewStack(item.Sword{Tier: item.ToolTierDiamond}, 1).Damage(10)
 	diamonds := item.NewStack(item.Diamond{}, 3)
@@ -80,8 +136,10 @@ func TestWorkstationResults(t *testing.T) {
 	if err != nil || cost != 2 || left.Count() != 2 || repaired.CustomName() != "Keep" || repaired.Durability() != sword.MaxDurability() {
 		t.Fatalf("anvil = %v, remaining %v, cost %d, error %v", repaired, left, cost, err)
 	}
-	if _, _, _, err := AnvilResult(sword, item.Stack{}, []string{"Keep"}, -1); err == nil {
-		t.Fatal("accepted a negative name index")
+	for _, index := range []int32{-1, 1} {
+		if _, _, _, err := AnvilResult(sword, item.Stack{}, []string{"Keep"}, index); err == nil {
+			t.Fatalf("accepted invalid name index %d", index)
+		}
 	}
 	book := item.NewStack(item.EnchantedBook{}, 1).WithEnchantments(item.NewEnchantment(enchantment.Sharpness, 1))
 	plain, before, err := GrindstoneResult(item.Stack{}, book)
@@ -194,10 +252,20 @@ func TestWorkstationSmithingPreservesTrim(t *testing.T) {
 	if err != nil || result.Item() != upgrade || result.CustomName() != "Keep" || result.MaxDurability()-result.Durability() != 10 {
 		t.Fatalf("trimmed upgrade = %v, error %v", result, err)
 	}
+	pointerUpgrade := &item.Chestplate{Tier: item.ArmourTierNetherite{}}
+	result, err = SmithingResult(input, material, template, pointerUpgrade)
+	if trimmed, ok := result.Item().(*item.Chestplate); err != nil || !ok || *trimmed != upgrade || !pointerUpgrade.Trim.Zero() {
+		t.Fatalf("pointer upgrade = %v, error %v", result, err)
+	}
 	upgrade.Trim = item.ArmourTrim{Template: item.TemplateCoast(), Material: item.IronIngot{}}
 	result, err = SmithingResult(input, material, template, upgrade)
 	if err != nil || result.Item() != upgrade {
 		t.Fatalf("upgrade with a recipe-defined trim = %v, error %v", result, err)
+	}
+	custom := workstationCustomChestplate{Chestplate: item.Chestplate{Tier: item.ArmourTierNetherite{}}}
+	result, err = SmithingResult(input, material, template, custom)
+	if err != nil || result.Item() != custom || result.CustomName() != "Keep" {
+		t.Fatalf("custom upgrade = %v (%T), error %v", result, result.Item(), err)
 	}
 	trimTemplate := item.NewStack(item.SmithingTemplate{Template: item.TemplateCoast()}, 1)
 	result, err = SmithingResult(input, material, trimTemplate, nil)
@@ -207,6 +275,32 @@ func TestWorkstationSmithingPreservesTrim(t *testing.T) {
 	}
 	if _, err := SmithingResult(input, item.Stack{}, trimTemplate, nil); err == nil {
 		t.Fatal("accepted a trim with missing material")
+	}
+}
+
+type workstationCustomChestplate struct{ item.Chestplate }
+
+func (workstationCustomChestplate) EncodeItem() (string, int16) { return "test:chestplate", 0 }
+
+func TestWorkstationSmithingRejectsMissingIngredients(t *testing.T) {
+	input := item.NewStack(item.Sword{Tier: item.ToolTierDiamond}, 1)
+	material := item.NewStack(item.NetheriteIngot{}, 1)
+	template := item.NewStack(item.SmithingTemplate{Template: item.TemplateNetheriteUpgrade()}, 1)
+	upgrade := item.Sword{Tier: item.ToolTierNetherite}
+	for _, tc := range []struct {
+		name                      string
+		input, material, template item.Stack
+	}{
+		{name: "missing input", material: material, template: template},
+		{name: "missing material", input: input, template: template},
+		{name: "missing template", input: input, material: material},
+		{name: "missing both ingredients", input: input},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if result, err := SmithingResult(tc.input, tc.material, tc.template, upgrade); err == nil || !result.Empty() {
+				t.Fatalf("smithing with %s = %v, error %v", tc.name, result, err)
+			}
+		})
 	}
 }
 
@@ -271,6 +365,65 @@ func TestSession_WorkstationSmithingMatchesOptionalTemplate(t *testing.T) {
 					t.Fatal("smithing did not consume one of each supplied ingredient and create the output")
 				}
 			})
+		}
+	})
+}
+
+type workstationTestPlayer struct {
+	Controllable
+	level int
+}
+
+func (*workstationTestPlayer) GameMode() world.GameMode   { return world.GameModeSurvival }
+func (*workstationTestPlayer) Position() mgl64.Vec3       { return mgl64.Vec3{0.5, 64, 0.5} }
+func (p *workstationTestPlayer) ExperienceLevel() int     { return p.level }
+func (p *workstationTestPlayer) SetExperienceLevel(n int) { p.level = n }
+
+func TestSession_WorkstationExperienceAndConsumption(t *testing.T) {
+	w := world.Config{Synchronous: true}.New()
+	t.Cleanup(func() { _ = w.Close() })
+	pos := cube.Pos{0, 64, 0}
+	player := &workstationTestPlayer{level: 12}
+	s := &Session{ui: inventory.New(54, nil), packets: make(chan packet.Packet, 8)}
+	h := &ItemStackRequestHandler{changes: make(map[byte]map[byte]changeInfo), responseChanges: make(map[int32]map[*inventory.Inventory]map[byte]responseChange)}
+	sword := item.NewStack(item.Sword{Tier: item.ToolTierDiamond}, 1).Damage(10)
+	diamonds := item.NewStack(item.Diamond{}, 3)
+	w.Do(func(tx *world.Tx) {
+		tx.SetBlock(pos, block.Anvil{}, nil)
+		s.OpenBlockContainer(pos, tx)
+		_ = s.ui.SetItem(anvilInputSlot, sword)
+		_ = s.ui.SetItem(anvilMaterialSlot, diamonds)
+		action := &protocol.CraftRecipeOptionalStackRequestAction{FilterStringIndex: 0}
+		if err := h.handleRequest(protocol.ItemStackRequest{RequestID: -1, Actions: []protocol.StackRequestAction{action}, FilterStrings: []string{"Keep"}}, s, tx, player); err != nil {
+			t.Fatal(err)
+		}
+		after := s.ui.Slots()
+		repaired := sword.WithDurability(sword.MaxDurability()).WithCustomName("Keep").WithAnvilCost(1)
+		if player.level != 10 || !after[anvilInputSlot].Empty() || !after[anvilMaterialSlot].Equal(diamonds.Grow(-1)) || !after[CraftingResult].Equal(repaired) {
+			t.Fatalf("anvil handler left level %d, input %v, material %v, and result %v", player.level, after[anvilInputSlot], after[anvilMaterialSlot], after[CraftingResult])
+		}
+	})
+	w.Do(func(tx *world.Tx) {
+		pos := pos.Add(cube.Pos{1, 0, 0})
+		tx.SetBlock(pos, block.Grindstone{}, nil)
+		s.OpenBlockContainer(pos, tx)
+		book := item.NewStack(item.EnchantedBook{}, 1).WithEnchantments(item.NewEnchantment(enchantment.Sharpness, 1))
+		_ = s.ui.SetItem(grindstoneSecondInputSlot, book)
+		action := &protocol.CraftGrindstoneRecipeStackRequestAction{}
+		if err := h.handleRequest(protocol.ItemStackRequest{RequestID: -2, Actions: []protocol.StackRequestAction{action}}, s, tx, player); err != nil {
+			t.Fatal(err)
+		}
+		var xp int
+		for e := range tx.Entities() {
+			if e, ok := e.(*entity.Ent); ok {
+				if orb, ok := e.Behaviour().(*entity.ExperienceOrbBehaviour); ok {
+					xp += orb.Experience()
+				}
+			}
+		}
+		after := s.ui.Slots()
+		if xp != 1 || !after[grindstoneFirstInputSlot].Empty() || !after[grindstoneSecondInputSlot].Empty() || !after[CraftingResult].Equal(item.NewStack(item.Book{}, 1)) {
+			t.Fatalf("grindstone handler spawned %d XP and left inputs %v, %v and result %v", xp, after[grindstoneFirstInputSlot], after[grindstoneSecondInputSlot], after[CraftingResult])
 		}
 	})
 }
