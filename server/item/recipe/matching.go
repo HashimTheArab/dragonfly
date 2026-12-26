@@ -16,8 +16,9 @@ func MatchingStacks(has, expected Item) (match, ok bool) {
 	default:
 		return false, false
 	}
-	if has.Empty() || expected.Empty() {
-		return has.Empty() == expected.Empty(), true
+	hasEmpty, expectedEmpty := ingredientEmpty(has), ingredientEmpty(expected)
+	if hasEmpty || expectedEmpty {
+		return hasEmpty == expectedEmpty, true
 	}
 	switch expected := expected.(type) {
 	case item.Stack:
@@ -27,12 +28,12 @@ func MatchingStacks(has, expected Item) (match, ok bool) {
 			return has.Contains(name), true
 		case item.Stack:
 			_, variants := expected.Value("variants")
-			if !variants {
+			if _, catalog := expected.Item().(catalogItem); !catalog && !variants {
 				return has.Comparable(expected), true
 			}
-			nameOne, _ := has.Item().EncodeItem()
-			nameTwo, _ := expected.Item().EncodeItem()
-			return nameOne == nameTwo, true
+			nameOne, metaOne := has.Item().EncodeItem()
+			nameTwo, metaTwo := expected.Item().EncodeItem()
+			return nameOne == nameTwo && (variants || metaOne == metaTwo && has.NetworkMetadata() == expected.NetworkMetadata()), true
 		}
 	case ItemTag:
 		switch has := has.(type) {
@@ -44,4 +45,14 @@ func MatchingStacks(has, expected Item) (match, ok bool) {
 		}
 	}
 	return false, false
+}
+
+func ingredientEmpty(in Item) bool {
+	switch in := in.(type) {
+	case item.Stack:
+		return in.Empty()
+	case ItemTag:
+		return in.Empty()
+	}
+	return false
 }

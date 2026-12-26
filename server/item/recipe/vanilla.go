@@ -53,11 +53,27 @@ type potionContainerChangeRecipe struct {
 	Output  string    `nbt:"output"`
 }
 
-// registerVanilla can be called to register all vanilla recipes from the generated data files.
-// noinspection GoUnusedFunction
+// VanillaCraftingRecipes decodes the embedded crafting catalog without
+// registering recipes. Each call returns fresh recipes. Stacks describe item
+// names, metadata and counts. The catalog skips custom NBT decoding and
+// does not retain registered item implementations.
+// MatchingStacks compares carried items against catalog ingredients by
+// name and metadata, ignoring display names and other stack-specific data.
+// The incomplete slice identifies crafting-table outputs with missing recipes.
 //
-//lint:ignore U1000 Function is used through compiler directives.
-func registerVanilla() {
+// Standalone callers must import _ "github.com/df-mc/dragonfly/server/block"
+// to register block items and call world.DefaultBlockRegistry.Finalize() before
+// decoding. Without the import, recipes that use block items are skipped.
+func VanillaCraftingRecipes() (catalog []Recipe, incomplete []item.Stack) {
+	catalog = vanillaCraftingRecipes(recipeItemDecoder{
+		inputByName: catalogInputByName,
+		itemByName:  catalogItemByName,
+		decode:      decodeCatalogItem,
+	}, &incomplete)
+	return catalog, incomplete
+}
+
+func vanillaCraftingRecipes(decoder recipeItemDecoder, incomplete *[]item.Stack) (catalog []Recipe) {
 	var craftingRecipes struct {
 		Shaped            []shapedRecipe    `nbt:"shaped"`
 		Shapeless         []shapelessRecipe `nbt:"shapeless"`
@@ -68,22 +84,36 @@ func registerVanilla() {
 		panic(err)
 	}
 
+	decode := func(block string, in inputItems, out outputItems) ([]Item, []item.Stack, bool) {
+		input, inputsOK := in.Items(decoder)
+		output, outputsOK := out.Stacks(decoder)
+		if inputsOK && outputsOK {
+			return input, output, true
+		}
+		if incomplete != nil && block == "crafting_table" {
+			for _, raw := range out {
+				if stack, ok := raw.craftingOutputMarker(); ok {
+					*incomplete = append(*incomplete, stack)
+				}
+			}
+		}
+		return nil, nil, false
+	}
+
 	for _, id := range craftingRecipes.Multi {
 		u, err := uuid.Parse(id)
 		if err != nil {
 			continue
 		}
-		Register(NewMulti(u))
+		catalog = append(catalog, NewMulti(u))
 	}
 
 	for _, s := range craftingRecipes.UserDataShapeless {
-		input, ok := s.Input.Items()
-		output, okTwo := s.Output.Stacks()
-		if !ok || !okTwo {
-			// This can be expected to happen, as some recipes contain blocks or items that aren't currently implemented.
+		input, output, ok := decode(s.Block, s.Input, s.Output)
+		if !ok {
 			continue
 		}
-		Register(UserDataShapeless{recipe{
+		catalog = append(catalog, UserDataShapeless{recipe{
 			input:    input,
 			output:   output,
 			block:    s.Block,
@@ -92,13 +122,11 @@ func registerVanilla() {
 	}
 
 	for _, s := range craftingRecipes.Shapeless {
-		input, ok := s.Input.Items()
-		output, okTwo := s.Output.Stacks()
-		if !ok || !okTwo {
-			// This can be expected to happen, as some recipes contain blocks or items that aren't currently implemented.
+		input, output, ok := decode(s.Block, s.Input, s.Output)
+		if !ok {
 			continue
 		}
-		Register(Shapeless{recipe{
+		catalog = append(catalog, Shapeless{recipe{
 			input:    input,
 			output:   output,
 			block:    s.Block,
@@ -107,13 +135,11 @@ func registerVanilla() {
 	}
 
 	for _, s := range craftingRecipes.Shaped {
-		input, ok := s.Input.Items()
-		output, okTwo := s.Output.Stacks()
-		if !ok || !okTwo {
-			// This can be expected to happen - refer to the comment above.
+		input, output, ok := decode(s.Block, s.Input, s.Output)
+		if !ok {
 			continue
 		}
-		Register(Shaped{
+		catalog = append(catalog, Shaped{
 			shape: Shape{int(s.Width), int(s.Height)},
 			recipe: recipe{
 				input:    input,
@@ -124,14 +150,26 @@ func registerVanilla() {
 		})
 	}
 
+	return catalog
+}
+
+// registerVanilla can be called to register all vanilla recipes from the generated data files.
+// noinspection GoUnusedFunction
+//
+//lint:ignore U1000 Function is used through compiler directives.
+func registerVanilla() {
+	for _, r := range vanillaCraftingRecipes(registeredRecipeItems, nil) {
+		Register(r)
+	}
+
 	var smithingRecipes []shapelessRecipe
 	if err := nbt.Unmarshal(vanillaSmithingData, &smithingRecipes); err != nil {
 		panic(err)
 	}
 
 	for _, s := range smithingRecipes {
-		input, ok := s.Input.Items()
-		output, okTwo := s.Output.Stacks()
+		input, ok := s.Input.Items(registeredRecipeItems)
+		output, okTwo := s.Output.Stacks(registeredRecipeItems)
 		if !ok || !okTwo {
 			// This can be expected to happen - refer to the comment above.
 			continue
@@ -150,7 +188,7 @@ func registerVanilla() {
 	}
 
 	for _, s := range smithingTrimRecipes {
-		input, ok := s.Input.Items()
+		input, ok := s.Input.Items(registeredRecipeItems)
 		if !ok {
 			// This can be expected to happen - refer to the comment above.
 			continue
@@ -180,9 +218,9 @@ func registerVanillaPotions() {
 		if potion.From(r.Output.Meta).HasUnimplementedEffects() {
 			continue
 		}
-		input, inputOK := r.Input.Item()
-		reagent, reagentOK := r.Reagent.Item()
-		output, outputOK := r.Output.Stack()
+		input, inputOK := r.Input.Item(registeredRecipeItems)
+		reagent, reagentOK := r.Reagent.Item(registeredRecipeItems)
+		output, outputOK := r.Output.Stack(registeredRecipeItems)
 		if inputOK && reagentOK && outputOK {
 			Register(NewPotion(input, reagent, output))
 		}
@@ -190,7 +228,7 @@ func registerVanillaPotions() {
 
 	for _, c := range potionRecipes.ContainerChanges {
 		input, inputOK := world.ItemByName(c.Input, 0)
-		reagent, reagentOK := c.Reagent.Item()
+		reagent, reagentOK := c.Reagent.Item(registeredRecipeItems)
 		output, outputOK := world.ItemByName(c.Output, 0)
 		if inputOK && reagentOK && outputOK {
 			change := NewPotionContainerChange(input, output, reagent.(item.Stack))

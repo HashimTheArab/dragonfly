@@ -29,6 +29,8 @@ func TestMatchingStacks_ReportsUnknownItemsInsteadOfPanicking(t *testing.T) {
 func TestMatchingStacks_EmptyAndMetadataSemantics(t *testing.T) {
 	exact := gridStack("minecraft:oak_planks", 0, 1)
 	variant := gridStack("minecraft:oak_planks", 1, 1)
+	catalog := item.NewStack(catalogItem{"minecraft:oak_planks", 0}, 1)
+	renamed := exact.WithCustomName("Building material")
 	wildcard := exact.WithValue("variants", true)
 	tag := NewItemTag("minecraft:planks", 1)
 	for _, tt := range []struct {
@@ -39,6 +41,13 @@ func TestMatchingStacks_EmptyAndMetadataSemantics(t *testing.T) {
 		{item.Stack{}, wildcard, false},
 		{item.Stack{}, tag, false},
 		{tag, item.Stack{}, false},
+		{renamed, exact, false},
+		{renamed, catalog, true},
+		{renamed, catalog.WithNetworkMetadata(2), false},
+		{renamed.WithNetworkMetadata(3), catalog.WithNetworkMetadata(2), false},
+		{renamed.WithNetworkMetadata(2), catalog.WithNetworkMetadata(2), true},
+		{variant, catalog, false},
+		{variant, catalog.WithValue("variants", true), true},
 		{variant, exact, false},
 		{variant, wildcard, true},
 		{variant, tag, true},
@@ -50,5 +59,18 @@ func TestMatchingStacks_EmptyAndMetadataSemantics(t *testing.T) {
 		if !ok || match != tt.want {
 			t.Fatalf("MatchingStacks(%v,%v) = %v,%v, want %v,true", tt.has, tt.expected, match, ok, tt.want)
 		}
+	}
+}
+
+func TestMatchingStacks_CarriedStackAllocations(t *testing.T) {
+	has := item.NewStack(item.IronIngot{}, 3)
+	var expected Item = item.NewStack(item.IronIngot{}, 1).WithValue("variants", true)
+	if allocs := testing.AllocsPerRun(100, func() {
+		match, ok := MatchingStacks(has, expected)
+		if !match || !ok {
+			t.Fatal("iron ingots did not match")
+		}
+	}); allocs != 0 {
+		t.Fatalf("allocations per carried stack comparison = %v", allocs)
 	}
 }
