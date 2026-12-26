@@ -55,13 +55,19 @@ type potionContainerChangeRecipe struct {
 
 // VanillaCraftingRecipes decodes the embedded crafting catalog without
 // registering recipes. Each call returns independent recipe inputs and outputs.
-// incomplete lists known crafting-table outputs of recipes that could not be
-// decoded, so callers can tell when the recipe list for an item is partial.
+// Registered items with nested mutable references require world.NBTer for catalog decoding.
+// The incomplete slice lists the name, metadata and count of known crafting-table
+// outputs of recipes that could not be decoded. Use these stacks as markers.
 //
 // Standalone callers must import _ "github.com/df-mc/dragonfly/server/block"
 // to register block items and call world.DefaultBlockRegistry.Finalize() before
 // decoding. Without the import, recipes that use block items are skipped.
 func VanillaCraftingRecipes() (catalog []Recipe, incomplete []item.Stack) {
+	catalog = vanillaCraftingRecipes(decodeCatalogItem, &incomplete)
+	return catalog, incomplete
+}
+
+func vanillaCraftingRecipes(decodeItem recipeItemDecoder, incomplete *[]item.Stack) (catalog []Recipe) {
 	var craftingRecipes struct {
 		Shaped            []shapedRecipe    `nbt:"shaped"`
 		Shapeless         []shapelessRecipe `nbt:"shapeless"`
@@ -73,15 +79,15 @@ func VanillaCraftingRecipes() (catalog []Recipe, incomplete []item.Stack) {
 	}
 
 	decode := func(block string, in inputItems, out outputItems) ([]Item, []item.Stack, bool) {
-		input, inputsOK := in.Items()
-		output, outputsOK := out.Stacks()
+		input, inputsOK := in.Items(decodeItem)
+		output, outputsOK := out.Stacks(decodeItem)
 		if inputsOK && outputsOK {
 			return input, output, true
 		}
-		if block == "crafting_table" {
+		if incomplete != nil && block == "crafting_table" {
 			for _, raw := range out {
-				if stack, ok := raw.Stack(); ok {
-					incomplete = append(incomplete, stack)
+				if stack, ok := raw.craftingOutputMarker(); ok {
+					*incomplete = append(*incomplete, stack)
 				}
 			}
 		}
@@ -138,7 +144,7 @@ func VanillaCraftingRecipes() (catalog []Recipe, incomplete []item.Stack) {
 		})
 	}
 
-	return catalog, incomplete
+	return catalog
 }
 
 // registerVanilla can be called to register all vanilla recipes from the generated data files.
@@ -146,8 +152,7 @@ func VanillaCraftingRecipes() (catalog []Recipe, incomplete []item.Stack) {
 //
 //lint:ignore U1000 Function is used through compiler directives.
 func registerVanilla() {
-	catalog, _ := VanillaCraftingRecipes()
-	for _, r := range catalog {
+	for _, r := range vanillaCraftingRecipes(decodeRegisteredItem, nil) {
 		Register(r)
 	}
 
@@ -157,8 +162,8 @@ func registerVanilla() {
 	}
 
 	for _, s := range smithingRecipes {
-		input, ok := s.Input.Items()
-		output, okTwo := s.Output.Stacks()
+		input, ok := s.Input.Items(decodeRegisteredItem)
+		output, okTwo := s.Output.Stacks(decodeRegisteredItem)
 		if !ok || !okTwo {
 			// This can be expected to happen - refer to the comment above.
 			continue
@@ -177,7 +182,7 @@ func registerVanilla() {
 	}
 
 	for _, s := range smithingTrimRecipes {
-		input, ok := s.Input.Items()
+		input, ok := s.Input.Items(decodeRegisteredItem)
 		if !ok {
 			// This can be expected to happen - refer to the comment above.
 			continue
@@ -207,9 +212,9 @@ func registerVanillaPotions() {
 		if potion.From(r.Output.Meta).HasUnimplementedEffects() {
 			continue
 		}
-		input, inputOK := r.Input.Item()
-		reagent, reagentOK := r.Reagent.Item()
-		output, outputOK := r.Output.Stack()
+		input, inputOK := r.Input.Item(decodeRegisteredItem)
+		reagent, reagentOK := r.Reagent.Item(decodeRegisteredItem)
+		output, outputOK := r.Output.Stack(decodeRegisteredItem)
 		if inputOK && reagentOK && outputOK {
 			Register(NewPotion(input, reagent, output))
 		}
@@ -217,7 +222,7 @@ func registerVanillaPotions() {
 
 	for _, c := range potionRecipes.ContainerChanges {
 		input, inputOK := world.ItemByName(c.Input, 0)
-		reagent, reagentOK := c.Reagent.Item()
+		reagent, reagentOK := c.Reagent.Item(decodeRegisteredItem)
 		output, outputOK := world.ItemByName(c.Output, 0)
 		if inputOK && reagentOK && outputOK {
 			change := NewPotionContainerChange(input, output, reagent.(item.Stack))

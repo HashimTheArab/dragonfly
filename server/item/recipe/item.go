@@ -17,6 +17,15 @@ type Item interface {
 	Empty() bool
 }
 
+type recipeItemDecoder func(world.Item, map[string]any) (world.Item, bool)
+
+func decodeRegisteredItem(it world.Item, data map[string]any) (world.Item, bool) {
+	if n, ok := it.(world.NBTer); ok && len(data) > 0 {
+		it = n.DecodeNBT(data).(world.Item)
+	}
+	return it, true
+}
+
 // blockState is the exact encoded state of a block, included with input and output items that are blocks.
 type blockState struct {
 	Name       string         `nbt:"name"`
@@ -40,12 +49,16 @@ type inputItem struct {
 }
 
 // Item converts an input item to a recipe [Item].
-func (i inputItem) Item() (Item, bool) {
+func (i inputItem) Item(decode recipeItemDecoder) (Item, bool) {
 	if i.Tag != "" {
 		return NewItemTag(i.Tag, int(i.Count)), true
 	}
 
 	it, ok := world.ItemByName(i.Name, int16(i.Meta))
+	if !ok {
+		return nil, false
+	}
+	it, ok = decode(it, nil)
 	if !ok {
 		return nil, false
 	}
@@ -61,10 +74,10 @@ func (i inputItem) Item() (Item, bool) {
 type inputItems []inputItem
 
 // Items converts each input item to an [Item].
-func (d inputItems) Items() ([]Item, bool) {
+func (d inputItems) Items(decode recipeItemDecoder) ([]Item, bool) {
 	s := make([]Item, 0, len(d))
 	for _, i := range d {
-		itemInput, ok := i.Item()
+		itemInput, ok := i.Item(decode)
 		if !ok {
 			return nil, false
 		}
@@ -88,13 +101,14 @@ type outputItem struct {
 }
 
 // Stack converts an output item to an [item.Stack].
-func (o outputItem) Stack() (item.Stack, bool) {
+func (o outputItem) Stack(decode recipeItemDecoder) (item.Stack, bool) {
 	it, ok := o.item()
 	if !ok {
 		return item.Stack{}, false
 	}
-	if n, ok := it.(world.NBTer); ok && len(o.NBTData) > 0 {
-		it = n.DecodeNBT(o.NBTData).(world.Item)
+	it, ok = decode(it, o.NBTData)
+	if !ok {
+		return item.Stack{}, false
 	}
 
 	return item.NewStack(it, int(o.Count)), true
@@ -116,10 +130,10 @@ func (o outputItem) item() (world.Item, bool) {
 type outputItems []outputItem
 
 // Stacks converts each output item to an [item.Stack].
-func (d outputItems) Stacks() ([]item.Stack, bool) {
+func (d outputItems) Stacks(decode recipeItemDecoder) ([]item.Stack, bool) {
 	s := make([]item.Stack, 0, len(d))
 	for _, o := range d {
-		itemOutput, ok := o.Stack()
+		itemOutput, ok := o.Stack(decode)
 		if !ok {
 			return nil, false
 		}
