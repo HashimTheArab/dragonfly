@@ -15,14 +15,24 @@ var unknownBlockProps = vanillaBlockProperties()
 // bulb or a lava cauldron gives off light in some states only.
 func newUnknownBlock(s BlockState) unknownBlock {
 	b := unknownBlock{BlockState: s}
-	hash, _ := networkBlockHash(s.Name, s.Properties, nil)
-	// A custom state can share a vanilla state's hash, so the name must match too.
-	if state, ok := block.StateByHash(hash); ok && vanillaStateNamed(state, s.Name) {
-		if values, ok := block.PropertiesAt(state.Properties); ok {
-			b.light = stateLight{emission: values.LightEmission, dampening: values.LightDampening, minimumDampening: values.LightDampening, known: true}
-		}
+	if values, ok := VanillaBlockProperties(s.Name, s.Properties); ok {
+		b.light = stateLight{emission: values.LightEmission, dampening: values.LightDampening, minimumDampening: values.LightDampening, known: true}
 	}
 	return b
+}
+
+// VanillaBlockProperties looks up the encoded state directly, including states without a registered model.
+func VanillaBlockProperties(name string, properties map[string]any) (block.Properties, bool) {
+	if !ValidBlockPropertyValues(properties) {
+		return block.Properties{}, false
+	}
+	hash, _ := networkBlockHash(name, properties, nil)
+	state, ok := block.StateByHash(hash)
+	// A custom state can share a vanilla state's hash.
+	if !ok || !vanillaStateNamed(state, name) {
+		return block.Properties{}, false
+	}
+	return block.PropertiesAt(state.Properties)
 }
 
 // stateLight is the light one state gives off and filters.
