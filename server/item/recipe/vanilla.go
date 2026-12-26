@@ -54,11 +54,11 @@ type potionContainerChangeRecipe struct {
 }
 
 // VanillaCraftingRecipes decodes the embedded crafting catalog without
-// registering recipes. Each call returns independent recipe inputs and outputs.
-// Registered items with nested mutable references must be reconstructible via
-// world.NBTer on a fresh receiver with independent mutable state.
-// The incomplete slice lists the name, metadata and count of known crafting-table
-// outputs of recipes that could not be decoded. Use these stacks as markers.
+// registering recipes. Each call returns fresh recipes. Stacks describe item
+// names, metadata and counts, without retaining registered item implementations.
+// Resolve concrete ingredients through world.ItemByName before comparing them
+// with inventory stacks that carry NBT. Preserve wildcard values with Stack.WithItem.
+// The incomplete slice identifies crafting-table outputs with missing recipes.
 //
 // Standalone callers must import _ "github.com/df-mc/dragonfly/server/block"
 // to register block items and call world.DefaultBlockRegistry.Finalize() before
