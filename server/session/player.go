@@ -363,6 +363,38 @@ func (s *Session) invByID(id int32, tx *world.Tx) (*inventory.Inventory, bool) {
 	return nil, false
 }
 
+// WorkstationInput identifies an input in the player's shared UI inventory.
+type WorkstationInput struct {
+	ContainerID, Slot byte
+}
+
+// WorkstationInputs returns the input bindings of a ContainerOpen window type.
+func WorkstationInputs(window byte) []WorkstationInput {
+	switch window {
+	case protocol.ContainerTypeWorkbench:
+		inputs := make([]WorkstationInput, CraftingGridSizeLarge)
+		for slot := range inputs {
+			inputs[slot] = WorkstationInput{protocol.ContainerCraftingInput, byte(CraftingGridLargeOffset + slot)}
+		}
+		return inputs
+	case protocol.ContainerTypeAnvil:
+		return []WorkstationInput{{protocol.ContainerAnvilInput, anvilInputSlot}, {protocol.ContainerAnvilMaterial, anvilMaterialSlot}}
+	case protocol.ContainerTypeGrindstone:
+		return []WorkstationInput{{protocol.ContainerGrindstoneInput, grindstoneFirstInputSlot}, {protocol.ContainerGrindstoneAdditional, grindstoneSecondInputSlot}}
+	case protocol.ContainerTypeSmithingTable:
+		return []WorkstationInput{{protocol.ContainerSmithingTableInput, smithingInputSlot}, {protocol.ContainerSmithingTableMaterial, smithingMaterialSlot}, {protocol.ContainerSmithingTableTemplate, smithingTemplateSlot}}
+	case protocol.ContainerTypeStonecutter:
+		return []WorkstationInput{{protocol.ContainerStonecutterInput, stonecutterInputSlot}}
+	case protocol.ContainerTypeEnchantment:
+		return []WorkstationInput{{protocol.ContainerEnchantingInput, enchantingInputSlot}, {protocol.ContainerEnchantingMaterial, enchantingLapisSlot}}
+	case protocol.ContainerTypeLoom:
+		return []WorkstationInput{{protocol.ContainerLoomInput, loomInputSlot}, {protocol.ContainerLoomDye, loomDyeSlot}, {protocol.ContainerLoomMaterial, loomPatternSlot}}
+	case protocol.ContainerTypeBeacon:
+		return []WorkstationInput{{protocol.ContainerBeaconPayment, beaconInputSlot}}
+	}
+	return nil
+}
+
 // Disconnect disconnects the client and ultimately closes the session. If the message passed is non-empty,
 // it will be shown to the client.
 func (s *Session) Disconnect(message string) {

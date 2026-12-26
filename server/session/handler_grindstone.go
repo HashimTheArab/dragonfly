@@ -79,7 +79,7 @@ func (h *ItemStackRequestHandler) handleGrindstoneCraft(s *Session, tx *world.Tx
 		Container: protocol.FullContainerName{ContainerID: protocol.ContainerGrindstoneAdditional},
 		Slot:      grindstoneSecondInputSlot,
 	}, item.Stack{}, s, tx)
-	return h.createResults(s, tx, stripPossibleEnchantments(resultStack))
+	return h.createResults(s, tx, StripPossibleEnchantments(resultStack))
 }
 
 // curseEnchantment represents an enchantment that may be a curse enchantment.
@@ -106,8 +106,9 @@ func experienceFromEnchantments(stack item.Stack) int {
 	return minExperience + rand.IntN(minExperience)
 }
 
-// stripPossibleEnchantments strips all enchantments possible, excluding curses.
-func stripPossibleEnchantments(stack item.Stack) item.Stack {
+// StripPossibleEnchantments applies the live grindstone rules. The presence of
+// Curse marks a retained enchantment. Stack.WithoutEnchantments handles book conversion.
+func StripPossibleEnchantments(stack item.Stack) item.Stack {
 	for _, enchant := range stack.Enchantments() {
 		if _, ok := enchant.Type().(curseEnchantment); ok {
 			continue
