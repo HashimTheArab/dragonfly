@@ -56,7 +56,7 @@ type potionContainerChangeRecipe struct {
 // VanillaCraftingRecipes decodes the embedded crafting catalog without
 // registering recipes. Each call returns independent recipe inputs and outputs.
 // Registered items with nested mutable references must be reconstructible via
-// world.NBTer on a fresh receiver.
+// world.NBTer on a fresh receiver with independent mutable state.
 // The incomplete slice lists the name, metadata and count of known crafting-table
 // outputs of recipes that could not be decoded. Use these stacks as markers.
 //
@@ -65,8 +65,9 @@ type potionContainerChangeRecipe struct {
 // decoding. Without the import, recipes that use block items are skipped.
 func VanillaCraftingRecipes() (catalog []Recipe, incomplete []item.Stack) {
 	catalog = vanillaCraftingRecipes(recipeItemDecoder{
-		itemByName: catalogItemByName,
-		decode:     decodeCatalogItem,
+		inputByName: catalogInputByName,
+		itemByName:  catalogItemByName,
+		decode:      decodeCatalogItem,
 	}, &incomplete)
 	return catalog, incomplete
 }

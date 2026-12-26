@@ -1,11 +1,33 @@
 package recipe
 
 import (
+	"cmp"
+	"math"
 	"reflect"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"unique"
 
 	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/world"
 )
+
+func catalogInputByName(name string, meta int16) (world.Item, bool) {
+	if _, path, ok := strings.Cut(name, ":"); ok {
+		if _, suffix, ok := strings.Cut(path, ":"); ok {
+			if suffix != strconv.Itoa(int(meta)) {
+				return nil, false
+			}
+			name = name[:len(name)-len(suffix)-1]
+		}
+	}
+	if meta == math.MaxInt16 {
+		return world.ItemByName(name, meta)
+	}
+	return catalogItemByName(name, meta)
+}
 
 func catalogItemByName(name string, meta int16) (world.Item, bool) {
 	it, ok := world.ItemByName(name, meta)
@@ -16,44 +38,72 @@ func catalogItemByName(name string, meta int16) (world.Item, bool) {
 	return it, actualName == name && actualMeta == meta
 }
 
-func decodeCatalogItem(it world.Item, data map[string]any) (world.Item, bool) {
+func decodeCatalogItem(it world.Item, data map[string]any) (_ world.Item, ok bool) {
 	v := reflect.ValueOf(it)
-	value := v
-	if v.Kind() == reflect.Pointer {
-		if v.IsNil() {
-			return nil, false
-		}
-		value = v.Elem()
-	}
-	if !hasValueState(value) {
-		var ok bool
-		it, ok = reconstructCatalogItem(it)
-		if !ok {
-			return nil, false
-		}
-	} else if v.Kind() == reflect.Pointer {
-		cloned := reflect.New(value.Type())
-		cloned.Elem().Set(value)
-		it = cloned.Interface().(world.Item)
-	}
-	if len(data) == 0 {
-		return it, true
-	}
-	return decodeCatalogNBT(it, data)
-}
-
-func reconstructCatalogItem(it world.Item) (_ world.Item, ok bool) {
-	n, ok := it.(world.NBTer)
-	if !ok {
+	value := reflect.Indirect(v)
+	if !value.IsValid() {
 		return nil, false
 	}
-	// A decoder may require an initialized receiver. Treat an item that cannot
-	// be reconstructed on a fresh receiver as incomplete.
+	if len(data) == 0 && hasValueState(value) {
+		return copyCatalogItem(it), true
+	}
+
 	defer func() {
 		if recover() != nil {
 			ok = false
 		}
 	}()
+	decoded, ok := freshCatalogItem(it, data)
+	if !ok {
+		return nil, false
+	}
+	if hasValueState(reflect.ValueOf(decoded)) {
+		return decoded, true
+	}
+	// Equal NBT can hide shared state when a decoder looks up nested items in
+	// the registry. Compare independent decodes as well as the original item.
+	other, ok := freshCatalogItem(it, data)
+	if !ok || catalogItemsShareStorage(decoded, it, other) {
+		return nil, false
+	}
+	return decoded, true
+}
+
+func freshCatalogItem(it world.Item, data map[string]any) (world.Item, bool) {
+	if hasValueState(reflect.Indirect(reflect.ValueOf(it))) {
+		it = copyCatalogItem(it)
+	} else {
+		var ok bool
+		it, ok = reconstructCatalogItem(it)
+		if !ok {
+			return nil, false
+		}
+	}
+	if len(data) == 0 {
+		return it, true
+	}
+	copied := cloneCatalogValue(reflect.ValueOf(data), make(map[catalogReference]bool))
+	if !copied.IsValid() {
+		return nil, false
+	}
+	return decodeCatalogNBT(it, copied.Interface().(map[string]any))
+}
+
+func copyCatalogItem(it world.Item) world.Item {
+	v := reflect.ValueOf(it)
+	if v.Kind() != reflect.Pointer {
+		return it
+	}
+	cloned := reflect.New(v.Type().Elem())
+	cloned.Elem().Set(v.Elem())
+	return cloned.Interface().(world.Item)
+}
+
+func reconstructCatalogItem(it world.Item) (world.Item, bool) {
+	n, ok := it.(world.NBTer)
+	if !ok {
+		return nil, false
+	}
 	active := make(map[catalogReference]bool)
 	receiver := cloneCatalogValue(reflect.ValueOf(it), active)
 	if !receiver.IsValid() {
@@ -102,6 +152,80 @@ type catalogReference struct {
 	typ     reflect.Type
 	pointer uintptr
 	length  int
+}
+
+type catalogStorage struct{ start, end uintptr }
+
+var catalogStringHandle = reflect.TypeFor[unique.Handle[string]]()
+
+func catalogItemsShareStorage(decoded, original, other world.Item) bool {
+	seen := make(map[catalogReference]bool)
+	refs := catalogStorageRanges(reflect.ValueOf(decoded), seen, nil)
+	clear(seen)
+	others := catalogStorageRanges(reflect.ValueOf(original), seen, nil)
+	others = catalogStorageRanges(reflect.ValueOf(other), seen, others)
+	runtime.KeepAlive(decoded)
+	runtime.KeepAlive(original)
+	runtime.KeepAlive(other)
+
+	byStart := func(a, b catalogStorage) int { return cmp.Compare(a.start, b.start) }
+	slices.SortFunc(refs, byStart)
+	slices.SortFunc(others, byStart)
+	for len(refs) != 0 && len(others) != 0 {
+		switch {
+		case refs[0].end <= others[0].start:
+			refs = refs[1:]
+		case others[0].end <= refs[0].start:
+			others = others[1:]
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+func catalogStorageRanges(v reflect.Value, seen map[catalogReference]bool, out []catalogStorage) []catalogStorage {
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Map, reflect.Chan, reflect.UnsafePointer:
+		ref := catalogReference{typ: v.Type(), pointer: v.Pointer()}
+		size := uintptr(1)
+		switch v.Kind() {
+		case reflect.Pointer:
+			size = v.Type().Elem().Size()
+		case reflect.Slice:
+			ref.length = v.Cap()
+			size = uintptr(v.Cap()) * v.Type().Elem().Size()
+		}
+		if ref.pointer == 0 || size == 0 || seen[ref] {
+			return out
+		}
+		seen[ref] = true
+		out = append(out, catalogStorage{ref.pointer, ref.pointer + size})
+	}
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		return catalogStorageRanges(v.Elem(), seen, out)
+	case reflect.Map:
+		for iter := v.MapRange(); iter.Next(); {
+			out = catalogStorageRanges(iter.Key(), seen, out)
+			out = catalogStorageRanges(iter.Value(), seen, out)
+		}
+	case reflect.Slice, reflect.Array:
+		if v.Kind() == reflect.Slice {
+			v = v.Slice(0, v.Cap())
+		}
+		for i := range v.Len() {
+			out = catalogStorageRanges(v.Index(i), seen, out)
+		}
+	case reflect.Struct:
+		if v.Type() == catalogStringHandle {
+			return out
+		}
+		for i := range v.NumField() {
+			out = catalogStorageRanges(v.Field(i), seen, out)
+		}
+	}
+	return out
 }
 
 func cloneCatalogValue(v reflect.Value, active map[catalogReference]bool) reflect.Value {
@@ -187,6 +311,9 @@ func cloneCatalogValue(v reflect.Value, active map[catalogReference]bool) reflec
 func hasValueState(v reflect.Value) bool {
 	switch v.Kind() {
 	case reflect.Struct:
+		if v.Type() == catalogStringHandle {
+			return true
+		}
 		for i := range v.NumField() {
 			if !hasValueState(v.Field(i)) {
 				return false

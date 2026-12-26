@@ -18,13 +18,15 @@ type Item interface {
 }
 
 type recipeItemDecoder struct {
-	itemByName func(string, int16) (world.Item, bool)
-	decode     func(world.Item, map[string]any) (world.Item, bool)
+	inputByName func(string, int16) (world.Item, bool)
+	itemByName  func(string, int16) (world.Item, bool)
+	decode      func(world.Item, map[string]any) (world.Item, bool)
 }
 
 var registeredRecipeItems = recipeItemDecoder{
-	itemByName: world.ItemByName,
-	decode:     decodeRegisteredItem,
+	inputByName: world.ItemByName,
+	itemByName:  world.ItemByName,
+	decode:      decodeRegisteredItem,
 }
 
 func decodeRegisteredItem(it world.Item, data map[string]any) (world.Item, bool) {
@@ -62,11 +64,7 @@ func (i inputItem) Item(decoder recipeItemDecoder) (Item, bool) {
 		return NewItemTag(i.Tag, int(i.Count)), true
 	}
 
-	lookup := decoder.itemByName
-	if i.Meta == math.MaxInt16 {
-		lookup = world.ItemByName
-	}
-	it, ok := lookup(i.Name, int16(i.Meta))
+	it, ok := decoder.inputByName(i.Name, int16(i.Meta))
 	if !ok {
 		return nil, false
 	}

@@ -12,7 +12,10 @@ func ExampleVanillaCraftingRecipes() {
 	world.DefaultBlockRegistry.Finalize()
 	catalog, _ := recipe.VanillaCraftingRecipes()
 	fmt.Println(hasOutput(catalog, "minecraft:chest"))
-	// Output: true
+	fmt.Println(hasOutput(catalog, "minecraft:cake"))
+	// Output:
+	// true
+	// true
 }
 
 func hasOutput(catalog []recipe.Recipe, name string) bool {

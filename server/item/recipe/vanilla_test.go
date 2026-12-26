@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"testing"
+	"unique"
 
 	_ "github.com/df-mc/dragonfly/server/block"
 	"github.com/df-mc/dragonfly/server/item"
@@ -36,16 +37,57 @@ func TestVanillaCraftingRecipes_IndependentOfRegistration(t *testing.T) {
 	}
 }
 
-func TestVanillaCraftingRecipes_IncompleteOutputs(t *testing.T) {
+func TestVanillaCraftingRecipes_MetadataQualifiedIngredients(t *testing.T) {
 	world.DefaultBlockRegistry.Finalize()
-	_, incomplete := recipe.VanillaCraftingRecipes()
-	for _, output := range incomplete {
-		name, _ := output.Item().EncodeItem()
-		if name == "minecraft:stick" {
-			return
+	catalog, incomplete := recipe.VanillaCraftingRecipes()
+	var cakes, bambooSticks int
+	for _, r := range catalog {
+		if r.Block() != "crafting_table" {
+			continue
+		}
+		output := r.Output()
+		if len(output) == 0 || output[0].Empty() {
+			continue
+		}
+		name, _ := output[0].Item().EncodeItem()
+		switch name {
+		case "minecraft:cake":
+			if len(output) != 2 || output[0].Count() != 1 || output[1].Count() != 3 {
+				t.Fatalf("cake recipe has unexpected outputs: %v", output)
+			}
+			if bucket, meta := output[1].Item().EncodeItem(); bucket != "minecraft:bucket" || meta != 0 {
+				t.Fatalf("cake recipe returns %s:%d, want minecraft:bucket:0", bucket, meta)
+			}
+			if n := ingredientCount(r, "minecraft:milk_bucket"); n != 3 {
+				t.Fatalf("cake recipe uses %d milk buckets, want 3", n)
+			}
+			cakes++
+		case "minecraft:stick":
+			if ingredientCount(r, "minecraft:bamboo") == 2 {
+				bambooSticks++
+			}
 		}
 	}
-	t.Fatal("the unresolvable bamboo recipe must mark sticks as incomplete")
+	if cakes != 1 || bambooSticks != 1 {
+		t.Errorf("found %d cake recipes and %d bamboo stick recipes, want one of each", cakes, bambooSticks)
+	}
+	for _, output := range incomplete {
+		name, _ := output.Item().EncodeItem()
+		if name == "minecraft:cake" || name == "minecraft:bucket" || name == "minecraft:stick" {
+			t.Errorf("unexpected incomplete output %s", name)
+		}
+	}
+}
+
+func ingredientCount(r recipe.Recipe, name string) (count int) {
+	for _, in := range r.Input() {
+		if stack, ok := in.(item.Stack); ok && !stack.Empty() {
+			if n, meta := stack.Item().EncodeItem(); n == name && meta == 0 {
+				count += stack.Count()
+			}
+		}
+	}
+	return
 }
 
 func TestVanillaCraftingRecipes_DetachesRegisteredBundle(t *testing.T) {
@@ -202,6 +244,109 @@ func (*catalogTestTypedBundle) DecodeNBT(data map[string]any) any {
 	return &catalogTestTypedBundle{contents: data["contents"].(catalogTestBundleContents)}
 }
 
+func TestVanillaCraftingRecipes_DetectsRegisteredItemsInDecodedBundle(t *testing.T) {
+	const isolated = "nested-item-registration"
+	if os.Args[len(os.Args)-1] != isolated {
+		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "--", isolated)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("nested item registration test failed: %v\n%s", err, output)
+		}
+		return
+	}
+	world.DefaultBlockRegistry.Finalize()
+	mutable := &catalogTestStoredMap{state: 1}
+	fresh := &catalogTestFreshStoredMap{state: 2}
+	world.RegisterItem(mutable)
+	world.RegisterItem(fresh)
+	world.RegisterItem(&catalogTestStackBundle{
+		name: unique.Make("minecraft:bundle"), stored: []item.Stack{item.NewStack(fresh, 1)},
+	})
+	world.RegisterItem(&catalogTestStackBundle{
+		name: unique.Make("minecraft:blue_bundle"), stored: []item.Stack{item.NewStack(&catalogTestStoredMap{state: 1}, 1)},
+	})
+	find := func() *catalogTestFreshStoredMap {
+		t.Helper()
+		catalog, incomplete := recipe.VanillaCraftingRecipes()
+		var plain *catalogTestFreshStoredMap
+		for _, r := range catalog {
+			if r.Block() != "crafting_table" {
+				continue
+			}
+			for _, output := range r.Output() {
+				bundle, ok := output.Item().(*catalogTestStackBundle)
+				if !ok {
+					continue
+				}
+				if bundle.name.Value() == "minecraft:blue_bundle" {
+					if bundle.stored[0].Item() == mutable {
+						t.Error("decoded bundle exposed the registered map")
+					} else {
+						t.Error("bundle with a decoder that shares state was included")
+					}
+				} else if bundle.stored[0].Count() == 1 {
+					plain, _ = bundle.stored[0].Item().(*catalogTestFreshStoredMap)
+				}
+			}
+		}
+		var marker bool
+		for _, output := range incomplete {
+			name, _ := output.Item().EncodeItem()
+			switch name {
+			case "minecraft:bundle":
+				t.Error("an immutable bundle name should not make the recipe incomplete")
+			case "minecraft:blue_bundle":
+				marker = true
+			}
+		}
+		if !marker {
+			t.Error("expected an incomplete blue bundle output")
+		}
+		if plain == nil {
+			t.Fatal("missing plain bundle with an independently decoded stack")
+		}
+		return plain
+	}
+	first, second := find(), find()
+	first.state++
+	if second.state != 2 || fresh.state != 2 {
+		t.Fatal("changing a stored map altered another bundle or the registry")
+	}
+}
+
+type catalogTestStoredMap struct{ state int }
+
+func (*catalogTestStoredMap) EncodeItem() (string, int16) { return "minecraft:empty_map", 0 }
+
+type catalogTestFreshStoredMap struct{ state int32 }
+
+func (*catalogTestFreshStoredMap) EncodeItem() (string, int16) { return "minecraft:empty_map", 1 }
+
+func (m *catalogTestFreshStoredMap) EncodeNBT() map[string]any {
+	return map[string]any{"state": m.state}
+}
+
+func (*catalogTestFreshStoredMap) DecodeNBT(data map[string]any) any {
+	return &catalogTestFreshStoredMap{state: data["state"].(int32)}
+}
+
+type catalogTestStackBundle struct {
+	name   unique.Handle[string]
+	stored []item.Stack
+}
+
+func (b *catalogTestStackBundle) EncodeItem() (string, int16) { return b.name.Value(), 0 }
+
+func (b *catalogTestStackBundle) EncodeNBT() map[string]any {
+	return map[string]any{"name": b.name.Value(), "stored": item.WriteNBT(b.stored[0], true)}
+}
+
+func (*catalogTestStackBundle) DecodeNBT(data map[string]any) any {
+	return &catalogTestStackBundle{
+		name:   unique.Make(data["name"].(string)),
+		stored: []item.Stack{item.ReadNBT(data["stored"].(map[string]any), nil)},
+	}
+}
+
 func TestVanillaCraftingRecipes_MarksUnimplementedMaps(t *testing.T) {
 	world.DefaultBlockRegistry.Finalize()
 	entry, ok := world.VanillaItemEntryByName("minecraft:empty_map")
@@ -260,7 +405,9 @@ func TestVanillaCraftingRecipes_RequiresExactMapOutput(t *testing.T) {
 	}
 	check(1, 0, 3)
 	world.RegisterItem(catalogTestMap(2))
-	check(1, 1, 2)
+	check(1, 2, 1)
+	world.RegisterItem(catalogTestMap(1))
+	check(1, 3, 0)
 }
 
 type catalogTestMap int16
