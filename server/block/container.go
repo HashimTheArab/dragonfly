@@ -104,17 +104,17 @@ func (h Hopper) CloneForPreview() world.Item {
 }
 
 func (f Furnace) CloneForPreview() world.Item {
-	f.smelter = f.smelter.cloneForPreview()
+	f.smelter = f.cloneForPreview()
 	return f
 }
 
 func (f BlastFurnace) CloneForPreview() world.Item {
-	f.smelter = f.smelter.cloneForPreview()
+	f.smelter = f.cloneForPreview()
 	return f
 }
 
 func (s Smoker) CloneForPreview() world.Item {
-	s.smelter = s.smelter.cloneForPreview()
+	s.smelter = s.cloneForPreview()
 	return s
 }
 
@@ -134,9 +134,9 @@ func (s *smelter) cloneForPreview() *smelter {
 func (b BrewingStand) CloneForPreview() world.Item {
 	if b.brewer != nil {
 		fresh := newBrewer()
-		b.brewer.mu.Lock()
-		fresh.duration, fresh.fuelAmount, fresh.fuelTotal = b.brewer.duration, b.brewer.fuelAmount, b.brewer.fuelTotal
-		b.brewer.mu.Unlock()
+		b.mu.Lock()
+		fresh.duration, fresh.fuelAmount, fresh.fuelTotal = b.duration, b.fuelAmount, b.fuelTotal
+		b.mu.Unlock()
 		copyPreviewSlots(fresh.inventory, b.inventory)
 		b.brewer = fresh
 	}

@@ -8,8 +8,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
-	"unsafe"
 
 	"github.com/df-mc/dragonfly/server/world"
 )
@@ -458,7 +458,7 @@ type previewCopies map[previewReference]reflect.Value
 
 type previewReference struct {
 	typ reflect.Type
-	ptr unsafe.Pointer
+	ptr uintptr
 	cap int
 }
 
@@ -469,6 +469,23 @@ func (copies previewCopies) item(it world.Item) world.Item {
 	return copies.value(reflect.ValueOf(it)).Interface().(world.Item)
 }
 
+// Items with synchronisation state own their snapshots. In the absence of a
+// CloneForPreview method, retain their identity rather than copying live locks.
+func ownsPreviewState(t reflect.Type) bool {
+	if t.Kind() != reflect.Struct {
+		return false
+	}
+	if reflect.PointerTo(t).Implements(reflect.TypeFor[sync.Locker]()) {
+		return true
+	}
+	for field := range t.Fields() {
+		if ownsPreviewState(field.Type) {
+			return true
+		}
+	}
+	return false
+}
+
 func (copies previewCopies) value(src reflect.Value) reflect.Value {
 	var ref previewReference
 	switch src.Kind() {
@@ -476,7 +493,7 @@ func (copies previewCopies) value(src reflect.Value) reflect.Value {
 		if src.IsNil() {
 			return src
 		}
-		ref = previewReference{typ: src.Type(), ptr: src.UnsafePointer()}
+		ref = previewReference{typ: src.Type(), ptr: src.Pointer()}
 		if src.Kind() == reflect.Slice {
 			ref.cap = src.Cap()
 		}
@@ -494,7 +511,7 @@ func (copies previewCopies) value(src reflect.Value) reflect.Value {
 		case interface{ CloneForPreview() world.Item }:
 			dst := reflect.ValueOf(value.CloneForPreview())
 			if dst.IsValid() && dst.Type() == src.Type() {
-				if ref.ptr != nil {
+				if ref.ptr != 0 {
 					copies[ref] = dst
 				}
 				return dst
@@ -509,6 +526,9 @@ func (copies previewCopies) value(src reflect.Value) reflect.Value {
 	}
 	switch src.Kind() {
 	case reflect.Pointer:
+		if ownsPreviewState(src.Type().Elem()) {
+			return src
+		}
 		dst := reflect.New(src.Type().Elem()).Convert(src.Type())
 		copies[ref] = dst
 		dst.Elem().Set(copies.value(src.Elem()))
@@ -529,15 +549,22 @@ func (copies previewCopies) value(src reflect.Value) reflect.Value {
 		}
 		return dst.Slice(0, src.Len())
 	case reflect.Struct:
+		if ownsPreviewState(src.Type()) {
+			return src
+		}
 		dst := reflect.New(src.Type()).Elem()
 		dst.Set(src)
 		for i := range dst.NumField() {
 			field := dst.Field(i)
-			// Work on the addressable copy to preserve private plugin fields as Go values.
-			if !field.CanSet() {
-				field = reflect.NewAt(field.Type(), field.Addr().UnsafePointer()).Elem()
+			if field.CanSet() {
+				field.Set(copies.value(field))
+			} else if field.Type() == reflect.TypeFor[*ArmourTrim]() && !field.IsNil() {
+				// A custom WithTrim may write through its private trim pointer.
+				// Detach only Dragonfly's own trim on the addressable copy.
+				trim := (**ArmourTrim)(field.Addr().UnsafePointer())
+				detached := **trim
+				*trim = &detached
 			}
-			field.Set(copies.value(field))
 		}
 		return dst
 	case reflect.Array:

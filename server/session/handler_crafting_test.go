@@ -3,7 +3,9 @@ package session
 import (
 	"encoding/gob"
 	"fmt"
+	"net/netip"
 	"reflect"
+	"sync"
 	"testing"
 
 	"github.com/df-mc/dragonfly/server/block"
@@ -127,7 +129,7 @@ func TestHandleCraft_ValidatesLiveWorkbench(t *testing.T) {
 					t.Error("craft changed the UI after the workbench was replaced")
 				}
 			})
-			if err := task.Wait(nil); err != nil {
+			if err := task.Wait(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -288,6 +290,31 @@ type workstationSettings struct {
 
 func init() {
 	gob.Register(workstationSettings{})
+}
+
+type lockedWorkstationItem struct {
+	item.Apple
+	mu sync.Mutex
+}
+
+func TestWorkstationRetainsOpaqueState(t *testing.T) {
+	original := &lockedWorkstationItem{}
+	address := netip.MustParseAddr("192.0.2.1")
+	stack := item.NewStack(original, 1).WithValue("address", address)
+	original.mu.Lock()
+	result, _, _, err := AnvilResult(stack, item.Stack{}, []string{"Renamed"}, 0)
+	original.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value, _ := result.Value("address"); value != address || !value.(netip.Addr).Is4() {
+		t.Errorf("preview changed the address to %v", value)
+	}
+	got := result.Item().(*lockedWorkstationItem)
+	if !got.mu.TryLock() {
+		t.Fatal("preview retained a locked mutex")
+	}
+	got.mu.Unlock()
 }
 
 func TestWorkstationPreservesPluginMetadata(t *testing.T) {
@@ -641,7 +668,7 @@ func TestSession_WorkstationSmithingMatchesOptionalTemplate(t *testing.T) {
 			})
 		}
 	})
-	if err := task.Wait(nil); err != nil {
+	if err := task.Wait(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -688,7 +715,7 @@ func TestSession_WorkstationExperienceAndConsumption(t *testing.T) {
 			t.Fatalf("anvil handler left level %d, input %v, material %v, and result %v", player.level, after[anvilInputSlot], after[anvilMaterialSlot], after[CraftingResult])
 		}
 	})
-	if err := task.Wait(nil); err != nil {
+	if err := task.Wait(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	task = w.Do(func(tx *world.Tx) {
@@ -714,7 +741,7 @@ func TestSession_WorkstationExperienceAndConsumption(t *testing.T) {
 			t.Fatalf("grindstone handler spawned %d XP and left inputs %v, %v and result %v", xp, after[grindstoneFirstInputSlot], after[grindstoneSecondInputSlot], after[CraftingResult])
 		}
 	})
-	if err := task.Wait(nil); err != nil {
+	if err := task.Wait(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 }
