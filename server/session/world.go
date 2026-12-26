@@ -1250,8 +1250,27 @@ func (s *Session) OpenBlockContainer(pos cube.Pos, tx *world.Tx) {
 		s.openedPos.Store(&pos)
 	}
 
-	containerType := specialContainerType(b)
-	if b, ok := b.(block.EnderChest); ok {
+	var containerType byte
+	switch b := b.(type) {
+	case block.CraftingTable:
+		containerType = protocol.ContainerTypeWorkbench
+	case block.EnchantingTable:
+		containerType = protocol.ContainerTypeEnchantment
+	case block.Anvil:
+		containerType = protocol.ContainerTypeAnvil
+	case block.Beacon:
+		containerType = protocol.ContainerTypeBeacon
+	case block.Lectern:
+		containerType = protocol.ContainerTypeLectern
+	case block.Loom:
+		containerType = protocol.ContainerTypeLoom
+	case block.Grindstone:
+		containerType = protocol.ContainerTypeGrindstone
+	case block.Stonecutter:
+		containerType = protocol.ContainerTypeStonecutter
+	case block.SmithingTable:
+		containerType = protocol.ContainerTypeSmithingTable
+	case block.EnderChest:
 		b.AddViewer(tx, pos)
 
 		s.openedWindow.Store(s.enderChest)
@@ -1265,30 +1284,6 @@ func (s *Session) OpenBlockContainer(pos cube.Pos, tx *world.Tx) {
 		ContainerPosition:       protocol.BlockPos{int32(pos[0]), int32(pos[1]), int32(pos[2])},
 		ContainerEntityUniqueID: -1,
 	})
-}
-
-func specialContainerType(b world.Block) byte {
-	switch b.(type) {
-	case block.CraftingTable:
-		return protocol.ContainerTypeWorkbench
-	case block.EnchantingTable:
-		return protocol.ContainerTypeEnchantment
-	case block.Anvil:
-		return protocol.ContainerTypeAnvil
-	case block.Beacon:
-		return protocol.ContainerTypeBeacon
-	case block.Lectern:
-		return protocol.ContainerTypeLectern
-	case block.Loom:
-		return protocol.ContainerTypeLoom
-	case block.Grindstone:
-		return protocol.ContainerTypeGrindstone
-	case block.Stonecutter:
-		return protocol.ContainerTypeStonecutter
-	case block.SmithingTable:
-		return protocol.ContainerTypeSmithingTable
-	}
-	return 0
 }
 
 // openNormalContainer opens a normal container that can hold items in it server-side.

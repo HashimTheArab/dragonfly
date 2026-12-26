@@ -90,10 +90,6 @@ func (b Boots) WithTrim(trim ArmourTrim) world.Item {
 	return b
 }
 
-func (b Boots) ArmourTrim() ArmourTrim {
-	return b.Trim
-}
-
 // EncodeItem ...
 func (b Boots) EncodeItem() (name string, meta int16) {
 	return "minecraft:" + b.Tier.Name() + "_boots", 0

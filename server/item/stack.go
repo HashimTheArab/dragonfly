@@ -8,7 +8,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"github.com/df-mc/dragonfly/server/world"
@@ -17,12 +16,10 @@ import (
 // Stack represents a stack of items. The stack shares the same item type and has a count which specifies the
 // size of the stack.
 type Stack struct {
-	id        int32
-	previewID *atomic.Int32
+	id int32
 
-	item              world.Item
-	previewItemSource world.Item
-	count             int
+	item  world.Item
+	count int
 
 	customName string
 	lore       []string
@@ -76,7 +73,6 @@ func (s Stack) Grow(n int) Stack {
 		s.count = 0
 	}
 	s.id = newID()
-	s.previewID = nil
 	return s
 }
 
@@ -214,15 +210,7 @@ func (s Stack) AttackDamage() float64 {
 func (s Stack) WithCustomName(a ...any) Stack {
 	s.customName = format(a)
 	if nameable, ok := s.Item().(nameable); ok {
-		named := nameable.WithName(a...)
-		changed := (s.previewItemSource != nil || s.previewID != nil) && !identicalItem(s.item, named)
-		s.item = named
-		if changed {
-			s.previewItemSource = nil
-			if s.previewID != nil {
-				s = make(previewCopies).stackItem(s)
-			}
-		}
+		s.item = nameable.WithName(a...)
 	}
 	return s
 }
@@ -412,208 +400,8 @@ func (s Stack) WithAnvilCost(anvilCost int) Stack {
 // properties from s to the new stack. Damage to an item, enchantments and anvil
 // costs are only copied if they are still applicable to the new item type.
 func (s Stack) WithItem(t world.Item) Stack {
-	return s.copyPropertiesTo(NewStack(t, s.count))
-}
-
-// Preview copies the stack at the given count, optionally replacing its item
-// as WithItem does. A network ID is assigned only when one is requested.
-func (s Stack) Preview(t world.Item, count int) Stack {
-	copies := make(previewCopies)
-	s.count = max(0, count)
-	if t != nil {
-		target := copies.stackItem(Stack{item: t, count: s.count, previewID: new(atomic.Int32)})
-		s = s.copyPropertiesTo(target)
-	} else {
-		s = copies.stackItem(s)
-	}
-	return copies.stackData(s)
-}
-
-func (copies previewCopies) stackItem(s Stack) Stack {
-	source := s.item
-	s.item = copies.item(source)
-	if s.previewItemSource == nil && reflect.ValueOf(source).Comparable() && source != s.item {
-		s.previewItemSource = source
-	}
-	return s
-}
-
-func (copies previewCopies) stackData(s Stack) Stack {
-	s.lore = slices.Clone(s.lore)
-	if len(s.data) != 0 {
-		s.data = copies.value(reflect.ValueOf(s.data)).Interface().(map[string]any)
-	}
-	s.id, s.previewID = 0, new(atomic.Int32)
-	return s
-}
-
-// CloneForPreview detaches item data before calling item methods that may edit it
-// in place. Items with runtime state can implement CloneForPreview() world.Item
-// to make a copy using their own snapshot logic.
-func CloneForPreview(it world.Item) world.Item {
-	return make(previewCopies).item(it)
-}
-
-type previewCopies map[previewReference]reflect.Value
-
-type previewReference struct {
-	typ reflect.Type
-	ptr uintptr
-	cap int
-}
-
-func (copies previewCopies) item(it world.Item) world.Item {
-	if it == nil {
-		return nil
-	}
-	return copies.value(reflect.ValueOf(it)).Interface().(world.Item)
-}
-
-// Items with synchronisation state own their snapshots. In the absence of a
-// CloneForPreview method, retain their identity rather than copying live locks.
-func ownsPreviewState(t reflect.Type) bool {
-	if t.Kind() != reflect.Struct {
-		return false
-	}
-	if reflect.PointerTo(t).Implements(reflect.TypeFor[sync.Locker]()) {
-		return true
-	}
-	for field := range t.Fields() {
-		if ownsPreviewState(field.Type) {
-			return true
-		}
-	}
-	return false
-}
-
-func (copies previewCopies) value(src reflect.Value) reflect.Value {
-	var ref previewReference
-	switch src.Kind() {
-	case reflect.Pointer, reflect.Map, reflect.Slice:
-		if src.IsNil() {
-			return src
-		}
-		ref = previewReference{typ: src.Type(), ptr: src.Pointer()}
-		if src.Kind() == reflect.Slice {
-			ref.cap = src.Cap()
-		}
-		if dst, ok := copies[ref]; ok {
-			if src.Kind() == reflect.Slice {
-				return dst.Slice(0, src.Len())
-			}
-			return dst
-		}
-	}
-	if src.Kind() != reflect.Interface && src.CanInterface() {
-		switch value := src.Interface().(type) {
-		case Stack:
-			return reflect.ValueOf(copies.stackData(copies.stackItem(value)))
-		case interface{ CloneForPreview() world.Item }:
-			dst := reflect.ValueOf(value.CloneForPreview())
-			if dst.IsValid() && dst.Type() == src.Type() {
-				if ref.ptr != 0 {
-					copies[ref] = dst
-				}
-				return dst
-			}
-			if dst.IsValid() && reflect.PointerTo(dst.Type()) == src.Type() {
-				ptr := reflect.New(dst.Type())
-				ptr.Elem().Set(dst)
-				copies[ref] = ptr
-				return ptr
-			}
-		}
-	}
-	switch src.Kind() {
-	case reflect.Pointer:
-		if ownsPreviewState(src.Type().Elem()) {
-			return src
-		}
-		dst := reflect.New(src.Type().Elem()).Convert(src.Type())
-		copies[ref] = dst
-		dst.Elem().Set(copies.value(src.Elem()))
-		return dst
-	case reflect.Map:
-		dst := reflect.MakeMapWithSize(src.Type(), src.Len())
-		copies[ref] = dst
-		for entry := src.MapRange(); entry.Next(); {
-			dst.SetMapIndex(copies.value(entry.Key()), copies.value(entry.Value()))
-		}
-		return dst
-	case reflect.Slice:
-		dst := reflect.MakeSlice(src.Type(), src.Cap(), src.Cap())
-		copies[ref] = dst
-		full := src.Slice(0, src.Cap())
-		for i := range dst.Len() {
-			dst.Index(i).Set(copies.value(full.Index(i)))
-		}
-		return dst.Slice(0, src.Len())
-	case reflect.Struct:
-		if ownsPreviewState(src.Type()) {
-			return src
-		}
-		dst := reflect.New(src.Type()).Elem()
-		dst.Set(src)
-		for i := range dst.NumField() {
-			field := dst.Field(i)
-			if field.CanSet() {
-				field.Set(copies.value(field))
-			} else if field.Type() == reflect.TypeFor[*ArmourTrim]() && !field.IsNil() {
-				// A custom WithTrim may write through its private trim pointer.
-				// Detach only Dragonfly's own trim on the addressable copy.
-				trim := (**ArmourTrim)(field.Addr().UnsafePointer())
-				detached := **trim
-				*trim = &detached
-			}
-		}
-		return dst
-	case reflect.Array:
-		dst := reflect.New(src.Type()).Elem()
-		for i := range dst.Len() {
-			dst.Index(i).Set(copies.value(src.Index(i)))
-		}
-		return dst
-	case reflect.Interface:
-		if !src.IsNil() {
-			dst := reflect.New(src.Type()).Elem()
-			dst.Set(copies.value(src.Elem()))
-			return dst
-		}
-	}
-	return src
-}
-
-// SameItem reports Go item equality, retaining the identity of items detached
-// by Preview as long as they still encode the same item type.
-func (s Stack) SameItem(other Stack) bool {
-	a, b := s.Item(), other.Item()
-	if a == nil || b == nil {
-		return false
-	}
-	if identicalItem(a, b) {
-		return true
-	}
-	sourceA, sourceB := a, b
-	if s.previewItemSource != nil {
-		sourceA = s.previewItemSource
-	}
-	if other.previewItemSource != nil {
-		sourceB = other.previewItemSource
-	}
-	if !identicalItem(sourceA, sourceB) {
-		return false
-	}
-	name, meta := a.EncodeItem()
-	otherName, otherMeta := b.EncodeItem()
-	return name == otherName && meta == otherMeta
-}
-
-func identicalItem(a, b world.Item) bool {
-	return reflect.ValueOf(a).Comparable() && a == b
-}
-
-func (s Stack) copyPropertiesTo(cp Stack) Stack {
-	cp = cp.Damage(s.damage).
+	cp := NewStack(t, s.count).
+		Damage(s.damage).
 		WithCustomName(s.customName).
 		WithLore(s.lore...).
 		WithForcedEnchantments(s.Enchantments()...).
@@ -647,7 +435,6 @@ func (s Stack) AddStack(s2 Stack) (a, b Stack) {
 
 	s.count, s2.count = s.count+diff, s2.count-diff
 	s.id, s2.id = newID(), newID()
-	s.previewID, s2.previewID = nil, nil
 	return s, s2
 }
 
@@ -732,14 +519,7 @@ func id(s Stack) int32 {
 	if s.Empty() {
 		return 0
 	}
-	if s.previewID == nil {
-		return s.id
-	}
-	if existing := s.previewID.Load(); existing != 0 {
-		return existing
-	}
-	s.previewID.CompareAndSwap(0, newID())
-	return s.previewID.Load()
+	return s.id
 }
 
 // format is a utility function to format a list of Values to have spaces between them, but no newline at the

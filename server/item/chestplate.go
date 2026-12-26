@@ -94,10 +94,6 @@ func (c Chestplate) WithTrim(trim ArmourTrim) world.Item {
 	return c
 }
 
-func (c Chestplate) ArmourTrim() ArmourTrim {
-	return c.Trim
-}
-
 // EncodeItem ...
 func (c Chestplate) EncodeItem() (name string, meta int16) {
 	return "minecraft:" + c.Tier.Name() + "_chestplate", 0

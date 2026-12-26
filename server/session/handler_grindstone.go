@@ -38,32 +38,11 @@ func (h *ItemStackRequestHandler) handleGrindstoneCraft(s *Session, tx *world.Tx
 		Container: protocol.FullContainerName{ContainerID: protocol.ContainerGrindstoneAdditional},
 		Slot:      grindstoneSecondInputSlot,
 	}, s, tx)
-	result, enchanted, err := GrindstoneResult(firstInput, secondInput)
-	if err != nil {
-		return err
-	}
-	for _, o := range entity.NewExperienceOrbs(entity.EyePosition(c), experienceFromEnchantments(enchanted)) {
-		tx.AddEntity(o)
-	}
-
-	h.setItemInSlot(protocol.StackRequestSlotInfo{
-		Container: protocol.FullContainerName{ContainerID: protocol.ContainerGrindstoneInput},
-		Slot:      grindstoneFirstInputSlot,
-	}, item.Stack{}, s, tx)
-	h.setItemInSlot(protocol.StackRequestSlotInfo{
-		Container: protocol.FullContainerName{ContainerID: protocol.ContainerGrindstoneAdditional},
-		Slot:      grindstoneSecondInputSlot,
-	}, item.Stack{}, s, tx)
-	return h.createResults(s, tx, result)
-}
-
-// GrindstoneResult returns the output and the pre-strip stack used to award experience.
-func GrindstoneResult(firstInput, secondInput item.Stack) (item.Stack, item.Stack, error) {
 	if firstInput.Empty() && secondInput.Empty() {
-		return item.Stack{}, item.Stack{}, fmt.Errorf("input item(s) are empty")
+		return fmt.Errorf("input item(s) are empty")
 	}
 	if firstInput.Count() > 1 || secondInput.Count() > 1 {
-		return item.Stack{}, item.Stack{}, fmt.Errorf("input item(s) are not single items")
+		return fmt.Errorf("input item(s) are not single items")
 	}
 
 	resultStack := nonZeroItem(firstInput, secondInput)
@@ -71,10 +50,10 @@ func GrindstoneResult(firstInput, secondInput item.Stack) (item.Stack, item.Stac
 		name, meta := firstInput.Item().EncodeItem()
 		name2, meta2 := secondInput.Item().EncodeItem()
 		if name != name2 || meta != meta2 {
-			return item.Stack{}, item.Stack{}, fmt.Errorf("input items must be the same type")
+			return fmt.Errorf("input items must be the same type")
 		}
 		if _, ok := firstInput.Item().(item.Durable); !ok {
-			return item.Stack{}, item.Stack{}, fmt.Errorf("input items must be durable")
+			return fmt.Errorf("input items must be durable")
 		}
 
 		// We add the enchantments to the result stack in order to calculate the gained experience. These enchantments
@@ -88,8 +67,19 @@ func GrindstoneResult(firstInput, secondInput item.Stack) (item.Stack, item.Stac
 		resultStack = resultStack.WithDurability(firstDurability + secondDurability + maxDurability*5/100)
 	}
 
-	result := stripPossibleEnchantments(resultStack)
-	return result.Preview(nil, result.Count()), resultStack.Preview(nil, resultStack.Count()), nil
+	for _, o := range entity.NewExperienceOrbs(entity.EyePosition(c), experienceFromEnchantments(resultStack)) {
+		tx.AddEntity(o)
+	}
+
+	h.setItemInSlot(protocol.StackRequestSlotInfo{
+		Container: protocol.FullContainerName{ContainerID: protocol.ContainerGrindstoneInput},
+		Slot:      grindstoneFirstInputSlot,
+	}, item.Stack{}, s, tx)
+	h.setItemInSlot(protocol.StackRequestSlotInfo{
+		Container: protocol.FullContainerName{ContainerID: protocol.ContainerGrindstoneAdditional},
+		Slot:      grindstoneSecondInputSlot,
+	}, item.Stack{}, s, tx)
+	return h.createResults(s, tx, StripPossibleEnchantments(resultStack))
 }
 
 // curseEnchantment represents an enchantment that may be a curse enchantment.
@@ -116,8 +106,8 @@ func experienceFromEnchantments(stack item.Stack) int {
 	return minExperience + rand.IntN(minExperience)
 }
 
-// stripPossibleEnchantments strips all enchantments possible, excluding curses.
-func stripPossibleEnchantments(stack item.Stack) item.Stack {
+// StripPossibleEnchantments strips all enchantments possible, excluding curses.
+func StripPossibleEnchantments(stack item.Stack) item.Stack {
 	for _, enchant := range stack.Enchantments() {
 		if _, ok := enchant.Type().(curseEnchantment); ok {
 			continue

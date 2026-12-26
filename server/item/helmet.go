@@ -90,10 +90,6 @@ func (h Helmet) WithTrim(trim ArmourTrim) world.Item {
 	return h
 }
 
-func (h Helmet) ArmourTrim() ArmourTrim {
-	return h.Trim
-}
-
 // EncodeItem ...
 func (h Helmet) EncodeItem() (name string, meta int16) {
 	return "minecraft:" + h.Tier.Name() + "_helmet", 0

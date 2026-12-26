@@ -50,10 +50,6 @@ func TestSession_InventorySourceValidatesOpenedBlock(t *testing.T) {
 }
 
 func TestSession_WorkstationInputBindings(t *testing.T) {
-	window := specialContainerType(block.CraftingTable{})
-	if window != protocol.ContainerTypeWorkbench {
-		t.Fatalf("crafting table window = %d, want workbench", window)
-	}
 	want := []WorkstationInput{
 		{protocol.ContainerCraftingInput, 32},
 		{protocol.ContainerCraftingInput, 33},
@@ -65,7 +61,7 @@ func TestSession_WorkstationInputBindings(t *testing.T) {
 		{protocol.ContainerCraftingInput, 39},
 		{protocol.ContainerCraftingInput, 40},
 	}
-	if got := WorkstationInputs(window); !slices.Equal(got, want) {
+	if got := WorkstationInputs(protocol.ContainerTypeWorkbench); !slices.Equal(got, want) {
 		t.Errorf("workbench inputs = %v, want %v", got, want)
 	}
 	w := world.Config{Synchronous: true}.New()
@@ -81,6 +77,8 @@ func TestSession_WorkstationInputBindings(t *testing.T) {
 			container, slot byte
 		}{
 			{block.Anvil{}, protocol.ContainerTypeAnvil, protocol.ContainerAnvilInput, 1},
+			{block.Loom{}, protocol.ContainerTypeLoom, protocol.ContainerLoomInput, 9},
+			{block.Beacon{}, protocol.ContainerTypeBeacon, protocol.ContainerBeaconPayment, 27},
 			{block.Grindstone{}, protocol.ContainerTypeGrindstone, protocol.ContainerGrindstoneAdditional, 17},
 			{block.Stonecutter{}, protocol.ContainerTypeStonecutter, protocol.ContainerStonecutterInput, 3},
 			{block.EnchantingTable{}, protocol.ContainerTypeEnchantment, protocol.ContainerEnchantingInput, 14},
