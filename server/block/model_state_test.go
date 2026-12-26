@@ -114,7 +114,7 @@ func TestSelectionBoxes_FenceConnections(t *testing.T) {
 }
 
 type selectionCachedBlock struct {
-	selectionCustomBlock
+	world.Block
 	geometry selectionCachedModel
 }
 
@@ -128,16 +128,23 @@ type selectionCachedModel struct {
 func (m selectionCachedModel) BBox(cube.Pos, world.BlockSource) []cube.BBox { return m.boxes }
 
 func TestSelectionBoxes_OwnsModelStorage(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	moving, ok := world.BlockByName("minecraft:moving_block", nil)
+	if !ok {
+		t.Fatal("missing moving block")
+	}
 	for _, tt := range []struct {
-		name string
-		box  cube.BBox
+		name  string
+		block world.Block
+		box   cube.BBox
 	}{
-		{"partial model", cube.Box(0, 0, 0, 1, 0.5, 1)},
-		{"unknown full model", cube.Box(0, 0, 0, 1, 1, 1)},
+		{"moving block", moving, cube.Box(0, 0, 0, 0.75, 1, 1)},
+		{"partial model", selectionCustomBlock{}, cube.Box(0, 0, 0, 1, 0.5, 1)},
+		{"unknown full model", selectionCustomBlock{}, cube.Box(0, 0, 0, 1, 1, 1)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			storage := []cube.BBox{tt.box}
-			b := selectionCachedBlock{geometry: selectionCachedModel{boxes: storage}}
+			b := selectionCachedBlock{Block: tt.block, geometry: selectionCachedModel{boxes: storage}}
 			pos, src := cube.Pos{3, 4, 5}, airSource{}
 			got := model.SelectionBoxes(b, pos, src)
 			if !slices.Equal(got, []cube.BBox{tt.box}) {
