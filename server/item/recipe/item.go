@@ -20,7 +20,7 @@ type Item interface {
 type recipeItemDecoder struct {
 	inputByName func(string, int16) (world.Item, bool)
 	itemByName  func(string, int16) (world.Item, bool)
-	decode      func(world.Item, map[string]any) (world.Item, bool)
+	decode      func(world.Item, map[string]any) world.Item
 }
 
 var registeredRecipeItems = recipeItemDecoder{
@@ -29,11 +29,11 @@ var registeredRecipeItems = recipeItemDecoder{
 	decode:      decodeRegisteredItem,
 }
 
-func decodeRegisteredItem(it world.Item, data map[string]any) (world.Item, bool) {
+func decodeRegisteredItem(it world.Item, data map[string]any) world.Item {
 	if n, ok := it.(world.NBTer); ok && len(data) > 0 {
-		it = n.DecodeNBT(data).(world.Item)
+		return n.DecodeNBT(data).(world.Item)
 	}
-	return it, true
+	return it
 }
 
 // blockState is the exact encoded state of a block, included with input and output items that are blocks.
@@ -68,11 +68,7 @@ func (i inputItem) Item(decoder recipeItemDecoder) (Item, bool) {
 	if !ok {
 		return nil, false
 	}
-	it, ok = decoder.decode(it, nil)
-	if !ok {
-		return nil, false
-	}
-	st := item.NewStack(it, int(i.Count))
+	st := item.NewStack(decoder.decode(it, nil), int(i.Count))
 	if i.Meta == math.MaxInt16 {
 		st = st.WithValue("variants", true)
 	}
@@ -116,12 +112,7 @@ func (o outputItem) Stack(decoder recipeItemDecoder) (item.Stack, bool) {
 	if !ok {
 		return item.Stack{}, false
 	}
-	it, ok = decoder.decode(it, o.NBTData)
-	if !ok {
-		return item.Stack{}, false
-	}
-
-	return item.NewStack(it, int(o.Count)), true
+	return item.NewStack(decoder.decode(it, o.NBTData), int(o.Count)), true
 }
 
 // item resolves the [world.Item] of an output item.

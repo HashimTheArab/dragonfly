@@ -73,7 +73,7 @@ func TestVanillaCraftingRecipes_MetadataQualifiedIngredients(t *testing.T) {
 		}
 	}
 	if !redBanner {
-		t.Error("red wool must produce a red banner after decoding banner data")
+		t.Error("red wool must produce a red banner")
 	}
 	if cakes != 1 || bambooSticks != 1 {
 		t.Errorf("found %d cake recipes and %d bamboo stick recipes, want one of each", cakes, bambooSticks)

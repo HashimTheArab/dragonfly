@@ -55,7 +55,8 @@ type potionContainerChangeRecipe struct {
 
 // VanillaCraftingRecipes decodes the embedded crafting catalog without
 // registering recipes. Each call returns fresh recipes. Stacks describe item
-// names, metadata and counts, without retaining registered item implementations.
+// names, metadata and counts. The catalog skips custom NBT decoding and
+// does not retain registered item implementations.
 // Resolve concrete ingredients through world.ItemByName before comparing them
 // with inventory stacks that carry NBT. Preserve wildcard values with Stack.WithItem.
 // The incomplete slice identifies crafting-table outputs with missing recipes.

@@ -33,19 +33,9 @@ func catalogItemByName(name string, meta int16) (world.Item, bool) {
 	return it, actualName == name && actualMeta == meta
 }
 
-func decodeCatalogItem(it world.Item, data map[string]any) (world.Item, bool) {
-	if len(data) != 0 {
-		n, ok := it.(world.NBTer)
-		if !ok {
-			return nil, false
-		}
-		it, ok = n.DecodeNBT(data).(world.Item)
-		if !ok {
-			return nil, false
-		}
-	}
+func decodeCatalogItem(it world.Item, _ map[string]any) world.Item {
 	name, meta := it.EncodeItem()
-	return catalogItem{name, meta}, true
+	return catalogItem{name, meta}
 }
 
 type catalogItem struct {
