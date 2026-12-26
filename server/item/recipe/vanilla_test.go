@@ -9,6 +9,7 @@ import (
 	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/item/recipe"
 	"github.com/df-mc/dragonfly/server/world"
+	"github.com/sandertv/gophertunnel/minecraft/nbt"
 )
 
 func TestVanillaCraftingRecipes_IndependentOfRegistration(t *testing.T) {
@@ -58,7 +59,7 @@ func TestVanillaCraftingRecipes_DetachesRegisteredBundle(t *testing.T) {
 	}
 	world.DefaultBlockRegistry.Finalize()
 	prototype := &catalogTestBundle{stored: 4}
-	dyedPrototype := &catalogTestDyedBundle{stored: []int32{7}}
+	dyedPrototype := &catalogTestDyedBundle{Stored: []int32{7}, Colours: []byte{3}}
 	world.RegisterItem(prototype)
 	world.RegisterItem(dyedPrototype)
 	world.RegisterItem(&catalogTestReceiverOnlyBundle{stored: []int32{9}})
@@ -101,12 +102,19 @@ func TestVanillaCraftingRecipes_DetachesRegisteredBundle(t *testing.T) {
 	second, secondIngredient, secondDyed := findBundles()
 	first.stored++
 	ingredient.stored++
-	dyed.stored[0]++
+	dyed.Stored[0]++
 	if second.stored != 4 || secondIngredient.stored != 4 || prototype.stored != 4 {
 		t.Fatal("changing a plain bundle output or ingredient changed another bundle")
 	}
-	if secondDyed.stored[0] != 7 || dyedPrototype.stored[0] != 7 {
+	if secondDyed.Stored[0] != 7 || dyedPrototype.Stored[0] != 7 {
 		t.Fatal("changing a dyed bundle's contents changed another bundle")
+	}
+	if len(dyed.Colours) != 1 || len(secondDyed.Colours) != 1 {
+		t.Fatal("decoding a dyed bundle lost colours retained by its decoder")
+	}
+	dyed.Colours[0]++
+	if secondDyed.Colours[0] != 3 || dyedPrototype.Colours[0] != 3 {
+		t.Fatal("changing a dyed bundle's retained colours changed another bundle")
 	}
 }
 
@@ -114,18 +122,20 @@ type catalogTestBundle struct{ stored int }
 
 func (*catalogTestBundle) EncodeItem() (string, int16) { return "minecraft:bundle", 0 }
 
-type catalogTestDyedBundle struct{ stored []int32 }
+type catalogTestDyedBundle struct {
+	Stored  []int32
+	Colours []byte
+}
 
 func (*catalogTestDyedBundle) EncodeItem() (string, int16) { return "minecraft:blue_bundle", 0 }
 
-func (b *catalogTestDyedBundle) EncodeNBT() map[string]any { return map[string]any{"stored": b.stored} }
+func (b *catalogTestDyedBundle) EncodeNBT() map[string]any { return map[string]any{"stored": b.Stored} }
 
-func (b *catalogTestDyedBundle) DecodeNBT(data map[string]any) any {
-	stored := b.stored
-	if stored == nil {
-		stored = data["stored"].([]int32)
+func (b catalogTestDyedBundle) DecodeNBT(data map[string]any) any {
+	if b.Stored == nil {
+		b.Stored = data["stored"].([]int32)
 	}
-	return &catalogTestDyedBundle{stored: stored}
+	return &b
 }
 
 type catalogTestReceiverOnlyBundle struct{ stored []int32 }
@@ -138,6 +148,58 @@ func (b *catalogTestReceiverOnlyBundle) EncodeNBT() map[string]any {
 
 func (b *catalogTestReceiverOnlyBundle) DecodeNBT(map[string]any) any {
 	return &catalogTestReceiverOnlyBundle{stored: b.stored}
+}
+
+func TestVanillaCraftingRecipes_DetachesTypedBundleNBT(t *testing.T) {
+	const isolated = "typed-bundle-registration"
+	if os.Args[len(os.Args)-1] != isolated {
+		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "--", isolated)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("typed bundle registration test failed: %v\n%s", err, output)
+		}
+		return
+	}
+	world.DefaultBlockRegistry.Finalize()
+	prototype := &catalogTestTypedBundle{contents: catalogTestBundleContents{Stored: []int32{7}}}
+	if _, err := nbt.Marshal(prototype.EncodeNBT()); err != nil {
+		t.Fatalf("bundle contents must be valid NBT: %v", err)
+	}
+	world.RegisterItem(prototype)
+	find := func() *catalogTestTypedBundle {
+		t.Helper()
+		catalog, _ := recipe.VanillaCraftingRecipes()
+		for _, r := range catalog {
+			for _, output := range r.Output() {
+				if bundle, ok := output.Item().(*catalogTestTypedBundle); ok {
+					return bundle
+				}
+			}
+		}
+		t.Fatal("missing craftable bundle with typed NBT")
+		return nil
+	}
+	first, second := find(), find()
+	first.contents.Stored[0]++
+	if got := second.contents.Stored[0]; got != 7 {
+		t.Errorf("mutating the first bundle changed the second bundle's contents to %d", got)
+	}
+	if got := prototype.contents.Stored[0]; got != 7 {
+		t.Errorf("mutating the catalog bundle changed the registry prototype's contents to %d", got)
+	}
+}
+
+type catalogTestBundleContents struct{ Stored []int32 }
+
+type catalogTestTypedBundle struct{ contents catalogTestBundleContents }
+
+func (*catalogTestTypedBundle) EncodeItem() (string, int16) { return "minecraft:bundle", 0 }
+
+func (b *catalogTestTypedBundle) EncodeNBT() map[string]any {
+	return map[string]any{"contents": b.contents}
+}
+
+func (*catalogTestTypedBundle) DecodeNBT(data map[string]any) any {
+	return &catalogTestTypedBundle{contents: data["contents"].(catalogTestBundleContents)}
 }
 
 func TestVanillaCraftingRecipes_MarksUnimplementedMaps(t *testing.T) {

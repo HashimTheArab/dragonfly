@@ -5,7 +5,6 @@ import (
 
 	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/world"
-	"github.com/df-mc/dragonfly/server/world/chunk"
 )
 
 func catalogItemByName(name string, meta int16) (world.Item, bool) {
@@ -55,13 +54,21 @@ func reconstructCatalogItem(it world.Item) (_ world.Item, ok bool) {
 			ok = false
 		}
 	}()
-	t := reflect.TypeOf(it)
-	receiver := reflect.Zero(t)
-	if t.Kind() == reflect.Pointer {
-		receiver = reflect.New(t.Elem())
+	active := make(map[catalogReference]bool)
+	receiver := cloneCatalogValue(reflect.ValueOf(it), active)
+	if !receiver.IsValid() {
+		t := reflect.TypeOf(it)
+		receiver = reflect.Zero(t)
+		if t.Kind() == reflect.Pointer {
+			receiver = reflect.New(t.Elem())
+		}
 	}
 	data := n.EncodeNBT()
-	copied := chunk.CloneBlockEntityData(data)
+	cloned := cloneCatalogValue(reflect.ValueOf(data), active)
+	if !cloned.IsValid() {
+		return nil, false
+	}
+	copied := cloned.Interface().(map[string]any)
 	if copied == nil {
 		copied = map[string]any{}
 	}
@@ -89,6 +96,92 @@ func decodeCatalogNBT(it world.Item, data map[string]any) (world.Item, bool) {
 		return nil, false
 	}
 	return decoded, true
+}
+
+type catalogReference struct {
+	typ     reflect.Type
+	pointer uintptr
+	length  int
+}
+
+func cloneCatalogValue(v reflect.Value, active map[catalogReference]bool) reflect.Value {
+	if hasValueState(v) {
+		return v
+	}
+	switch v.Kind() {
+	case reflect.Map, reflect.Slice, reflect.Pointer:
+		ref := catalogReference{typ: v.Type(), pointer: v.Pointer()}
+		if v.Kind() == reflect.Slice {
+			ref.length = v.Len()
+		}
+		if active[ref] {
+			return reflect.Value{}
+		}
+		active[ref] = true
+		defer delete(active, ref)
+	}
+
+	switch v.Kind() {
+	case reflect.Interface, reflect.Pointer:
+		value := cloneCatalogValue(v.Elem(), active)
+		if value.IsValid() {
+			copy := reflect.New(v.Type()).Elem()
+			if v.Kind() == reflect.Pointer {
+				copy.Set(reflect.New(v.Type().Elem()))
+				copy.Elem().Set(value)
+			} else {
+				copy.Set(value)
+			}
+			return copy
+		}
+	case reflect.Map:
+		if v.Type().Key().Kind() != reflect.String {
+			return reflect.Value{}
+		}
+		copy := reflect.MakeMapWithSize(v.Type(), v.Len())
+		for iter := v.MapRange(); iter.Next(); {
+			value := cloneCatalogValue(iter.Value(), active)
+			if !value.IsValid() {
+				return reflect.Value{}
+			}
+			copy.SetMapIndex(iter.Key(), value)
+		}
+		return copy
+	case reflect.Array, reflect.Slice:
+		var copy reflect.Value
+		if v.Kind() == reflect.Array {
+			copy = reflect.New(v.Type()).Elem()
+		} else {
+			copy = reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		}
+		for i := range v.Len() {
+			value := cloneCatalogValue(v.Index(i), active)
+			if !value.IsValid() {
+				return reflect.Value{}
+			}
+			copy.Index(i).Set(value)
+		}
+		return copy
+	case reflect.Struct:
+		copy := reflect.New(v.Type()).Elem()
+		copy.Set(v)
+		for i := range v.NumField() {
+			field := v.Field(i)
+			if hasValueState(field) {
+				continue
+			}
+			if !copy.Field(i).CanSet() {
+				return reflect.Value{}
+			}
+			value := cloneCatalogValue(field, active)
+			if !value.IsValid() {
+				return reflect.Value{}
+			}
+			copy.Field(i).Set(value)
+		}
+		return copy
+	}
+	return reflect.Value{}
 }
 
 func hasValueState(v reflect.Value) bool {
