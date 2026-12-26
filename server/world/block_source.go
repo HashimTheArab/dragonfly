@@ -19,6 +19,12 @@ type LiquidSource interface {
 	Liquid(cube.Pos) (Liquid, bool)
 }
 
+// SecondaryBlockSource can read the secondary layer independently of primary
+// liquids. The bool is false when the terrain is unavailable.
+type SecondaryBlockSource interface {
+	SecondaryBlockLoaded(cube.Pos) (Block, bool)
+}
+
 // StateDeriver is implemented by Blocks that derive part of their state from the blocks around them,
 // such as the connections of a fence. World uses it to recalculate that state for chunks saved before
 // it existed, which hold a default in its place.

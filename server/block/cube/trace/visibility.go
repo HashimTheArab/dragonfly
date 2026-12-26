@@ -18,13 +18,22 @@ const (
 	VisibilityBlocked
 )
 
-// BlockVisibility checks a segment against block models.
+// BlockVisibility checks a segment against block collision models.
 // Invalid geometry is distinct from terrain obstruction, so it cannot be
 // mistaken for protective cover.
 // Every visited cell must lie within bounds, including ignored cells. Ignored
 // blocks allow a ray to end on or start inside the block being interacted with.
 // Zero-length segments inside bounds are clear. Non-finite coordinates are invalid.
 func BlockVisibility(src world.BlockSource, bounds cube.Range, start, end mgl64.Vec3, ignored ...cube.Pos) Visibility {
+	return blockVisibility(src, bounds, start, end, false, ignored)
+}
+
+// BlockSelectionVisibility performs the same segment check against targeting outlines.
+func BlockSelectionVisibility(src world.BlockSource, bounds cube.Range, start, end mgl64.Vec3, ignored ...cube.Pos) Visibility {
+	return blockVisibility(src, bounds, start, end, true, ignored)
+}
+
+func blockVisibility(src world.BlockSource, bounds cube.Range, start, end mgl64.Vec3, selection bool, ignored []cube.Pos) Visibility {
 	if !ValidBlockSegment(bounds, start, end) {
 		return VisibilityInvalid
 	}
@@ -40,7 +49,7 @@ func BlockVisibility(src world.BlockSource, bounds cube.Range, start, end mgl64.
 		if slices.Contains(ignored, pos) {
 			return true
 		}
-		if BlockIntersects(pos, src, src.Block(pos), start, end) {
+		if blockIntersects(pos, src, src.Block(pos), start, end, selection) {
 			result = VisibilityBlocked
 			return false
 		}

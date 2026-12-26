@@ -1,6 +1,7 @@
 package block
 
 import (
+	"context"
 	"slices"
 	"testing"
 
@@ -246,6 +247,14 @@ func TestBlock_PredictPlacementCanonicalBehaviour(t *testing.T) {
 		}
 	})
 
+	t.Run("unknown block replaces clicked unknown block", func(t *testing.T) {
+		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{clicked: paletteBlock(t, "minecraft:leaf_litter")})
+		changes := predictPlacement(t, src, user, clicked, cube.FaceUp, mgl64.Vec3{}, paletteBlock(t, "minecraft:cartography_table"))
+		if len(changes) != 1 || changes[0].Pos != clicked {
+			t.Fatalf("changes = %#v, want the leaf litter at %v replaced", changes, clicked)
+		}
+	})
+
 	t.Run("plain block needs a replaceable target", func(t *testing.T) {
 		placePos := clicked.Side(cube.FaceUp)
 		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{
@@ -324,6 +333,29 @@ func TestBlock_PlacementViewMirrorsLiquidDisplacement(t *testing.T) {
 		)
 	})
 
+	t.Run("merging a wet slab clears the water", func(t *testing.T) {
+		doubleSlab := stoneSlab
+		doubleSlab.Double = true
+		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{pos: stoneSlab})
+		src.liquids[pos] = sourceWater
+		view := newPlacementViewForTest(src)
+		view.SetBlock(pos, doubleSlab, nil)
+		if got, wet := view.Liquid(pos); wet {
+			t.Errorf("predicted double slab retained water: %v", got)
+		}
+
+		w := world.Config{Synchronous: true}.New()
+		defer w.Close()
+		runWorld(w, func(tx *world.Tx) {
+			tx.SetBlock(pos, stoneSlab, nil)
+			tx.SetLiquid(pos, sourceWater)
+			tx.SetBlock(pos, doubleSlab, nil)
+			if got, wet := tx.Liquid(pos); wet {
+				t.Errorf("double slab retained water: %v", got)
+			}
+		})
+	})
+
 	t.Run("later writes observe earlier layer changes", func(t *testing.T) {
 		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{pos: sourceWater})
 		view := newPlacementViewForTest(src)
@@ -358,6 +390,285 @@ func TestBlock_PlacementViewMirrorsLiquidDisplacement(t *testing.T) {
 			PredictedBlockChange{Pos: pos, Block: sourceWater},
 		)
 	})
+}
+
+func TestBlock_ReplacingWaterloggedBlockChecksSecondaryLiquid(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	lichen, ok := world.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(1)})
+	if !ok {
+		t.Fatal("missing floor lichen")
+	}
+	pos := cube.Pos{0, 64, 0}
+	for _, test := range []struct {
+		name  string
+		depth int
+		keep  bool
+	}{
+		{name: "flowing water", depth: 7},
+		{name: "source water", depth: 8, keep: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			rod := EndRod{}
+			water := Water{Depth: test.depth}
+			src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{pos: rod})
+			src.liquids[pos] = water
+			view := newPlacementViewForTest(src)
+			view.SetBlock(pos, lichen, nil)
+			if got, wet := view.Liquid(pos); wet != test.keep || wet && got != water {
+				t.Errorf("predicted liquid = %v, %v; want keep = %v", got, wet, test.keep)
+			}
+
+			w := world.Config{Synchronous: true}.New()
+			defer w.Close()
+			runWorld(w, func(tx *world.Tx) {
+				tx.SetBlock(pos, rod, nil)
+				tx.SetLiquid(pos, water)
+				if got, wet := tx.Liquid(pos); !wet || got != water {
+					t.Errorf("fixture did not waterlog end rod: %v, %v", got, wet)
+				}
+				tx.SetBlock(pos, lichen, nil)
+				if got, wet := tx.Liquid(pos); wet != test.keep || wet && got != water {
+					t.Errorf("world liquid = %v, %v; want keep = %v", got, wet, test.keep)
+				}
+			})
+		})
+	}
+}
+
+type liquidCell struct {
+	primary, secondary world.Liquid
+}
+
+func (liquidCell) Dimensions() [3]int { return [3]int{1, 1, 1} }
+
+func (cell liquidCell) At(int, int, int, func(int, int, int) world.Block) (world.Block, world.Liquid) {
+	return cell.primary, cell.secondary
+}
+
+func TestBlock_ReplacingPrimaryLiquidWithLichenClearsObsoleteLayer(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	lichen, ok := world.DefaultBlockRegistry.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(1)})
+	if !ok {
+		t.Fatal("glow lichen missing from registry")
+	}
+	pos := cube.Pos{0, 64, 0}
+	flowing := Water{Depth: 7}
+	w := world.Config{Synchronous: true}.New()
+	defer w.Close()
+	if err := w.Do(func(tx *world.Tx) {
+		tx.SetBlock(pos, flowing, nil)
+		view := newPlacementViewForTest(tx)
+		view.SetBlock(pos, lichen, nil)
+		if got, found := PredictedBlockAt(view.changes, pos, 1); found || !view.known {
+			t.Errorf("ordinary flowing water prediction = %v, %v, known %v, want no secondary write", got, found, view.known)
+		}
+
+		tx.BuildStructure(pos, liquidCell{primary: flowing, secondary: flowing})
+		view = newPlacementViewForTest(tx)
+		view.SetBlock(pos, lichen, nil)
+		secondary, written := PredictedBlockAt(view.changes, pos, 1)
+		if _, air := secondary.(Air); !written || !air {
+			t.Errorf("predicted secondary = %v, %v, want air write", secondary, written)
+		}
+		if got := view.Block(pos); !world.MatchesBuiltState(world.DefaultBlockRegistry, view, pos, lichen, got) {
+			t.Errorf("predicted primary = %v, want lichen", got)
+		}
+		tx.SetBlock(pos, lichen, nil)
+		if got, wet := tx.Liquid(pos); wet {
+			t.Errorf("unexpected secondary liquid after placing lichen: %v", got)
+		}
+	}).Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBlock_MergingSlabClearsSecondaryLiquidAfterPrimaryOnlyWrite(t *testing.T) {
+	pos := cube.Pos{0, 64, 0}
+	half := Slab{Block: Stone{}}
+	double := Slab{Block: Stone{}, Double: true}
+	source := Water{Still: true, Depth: 8}
+	flowing := Water{Depth: 7}
+	primaryOnly := &world.SetOpts{DisableLiquidDisplacement: true}
+
+	w := world.Config{Synchronous: true}.New()
+	defer w.Close()
+	if err := w.Do(func(tx *world.Tx) {
+		tx.SetBlock(pos, half, nil)
+
+		view := newPlacementViewForTest(tx)
+		view.SetLiquid(pos, source)
+		view.SetBlock(pos, flowing, primaryOnly)
+		view.SetBlock(pos, double, nil)
+		if _, wet := view.Liquid(pos); wet {
+			t.Error("predicted double slab retained water")
+		}
+
+		tx.SetLiquid(pos, source)
+		tx.SetBlock(pos, flowing, primaryOnly)
+		tx.SetBlock(pos, double, nil)
+		if _, wet := tx.Liquid(pos); wet {
+			t.Error("double slab retained water after a primary-only write")
+		}
+	}).Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type exactPlacementTestSource struct{ *placementTestSource }
+
+func (s exactPlacementTestSource) SecondaryBlockLoaded(pos cube.Pos) (world.Block, bool) {
+	if s.unknown[pos] {
+		return nil, false
+	}
+	if liquid, ok := s.liquids[pos]; ok {
+		return liquid, true
+	}
+	return Air{}, true
+}
+
+type legacyBlockTransactionView struct{ world.BlockTransactionView }
+
+type pendingSecondaryTransaction struct {
+	*world.Tx
+	target cube.Pos
+	liquid world.Liquid
+}
+
+func (s pendingSecondaryTransaction) SecondaryBlockLoaded(pos cube.Pos) (world.Block, bool) {
+	if pos == s.target {
+		return s.liquid, true
+	}
+	return s.Tx.SecondaryBlockLoaded(pos)
+}
+
+func TestBlock_PredictionWithLegacyLayerSource(t *testing.T) {
+	clicked := cube.Pos{0, 64, 0}
+	target := clicked.Side(cube.FaceUp)
+	world.DefaultBlockRegistry.Finalize()
+	src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{clicked: Stone{}})
+	pose := PlacementPose{Position: target.Vec3Centre().Add(mgl64.Vec3{0, 2, 0}), EyeHeight: 1.62}
+
+	stage := newPlacementViewForTest(src)
+	complete := world.RunBlockTransaction(legacyBlockTransactionView{stage}, func(tx *world.Tx) {
+		changes, known := PredictPlacement(tx, &pose, clicked, cube.FaceUp, mgl64.Vec3{.5, 1, .5}, Cobblestone{})
+		if !known || len(changes) != 1 || changes[0].Pos != target {
+			t.Errorf("dry legacy prediction = %v, known %v, want one placement", changes, known)
+		}
+	})
+	if !complete {
+		t.Error("dry legacy transaction did not complete")
+	}
+
+	src.blocks[target] = Water{Depth: 7}
+	opts := PlacementPlanOptions{Reach: 5, Faces: []cube.Face{cube.FaceUp}}
+	plan, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, Cobblestone{}, Cobblestone{}, opts)
+	if !ok {
+		t.Error("legacy single-layer source could not plan a solid replacement over water")
+	} else {
+		assertPlacementChanges(t, plan.Changes, PredictedBlockChange{Pos: target, Block: Cobblestone{}})
+	}
+
+	src.liquids[target] = Water{Still: true, Depth: 8}
+	if changes, known := PredictPlacement(src, &pose, clicked, cube.FaceUp, mgl64.Vec3{.5, 1, .5}, Cobblestone{}); known {
+		t.Errorf("prediction with a legacy source and hidden water reported known writes: %v", changes)
+	}
+	opts.Accept = func(changes []PredictedBlockChange) bool {
+		_, writesLayerOne := PredictedBlockAt(changes, target, 1)
+		return !writesLayerOne
+	}
+	if _, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, Cobblestone{}, Cobblestone{}, opts); ok {
+		t.Error("legacy plan accepted a write with hidden secondary water")
+	}
+	exact := exactPlacementTestSource{src}
+	if _, ok := PlanPlacement(exact, world.DefaultBlockRegistry, pose, target, Cobblestone{}, Cobblestone{}, opts); ok {
+		t.Error("planned placement over a reserved secondary layer")
+	}
+	w := world.Config{Synchronous: true}.New()
+	defer w.Close()
+	if err := w.Do(func(tx *world.Tx) {
+		tx.SetBlock(clicked, Stone{}, nil)
+		tx.SetBlock(target, src.blocks[target], nil)
+		pending := pendingSecondaryTransaction{tx, target, src.liquids[target]}
+		if _, ok := PlanPlacement(pending, world.DefaultBlockRegistry, pose, target, Cobblestone{}, Cobblestone{}, opts); ok {
+			t.Error("planned placement ignored the transaction wrapper's reserved secondary layer")
+		}
+	}).Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	stage = newPlacementViewForTest(exact)
+	complete = world.RunBlockTransaction(legacyBlockTransactionView{stage}, func(tx *world.Tx) {
+		changes, known := PredictPlacement(tx, &pose, clicked, cube.FaceUp, mgl64.Vec3{.5, 1, .5}, Cobblestone{})
+		if known {
+			t.Errorf("prediction with an opaque secondary layer reported known writes: %v", changes)
+		}
+	})
+	if !complete {
+		t.Error("opaque legacy transaction did not complete")
+	}
+
+	opts.Accept = nil
+	plan, ok = PlanPlacement(exact, world.DefaultBlockRegistry, pose, target, Cobblestone{}, Cobblestone{}, opts)
+	if !ok {
+		t.Fatal("exact layer source could not plan an unrestricted replacement")
+	}
+	assertPlacementChanges(t, plan.Changes,
+		PredictedBlockChange{Pos: target, Block: Air{}, Layer: 1},
+		PredictedBlockChange{Pos: target, Block: Cobblestone{}},
+	)
+	complete = world.RunBlockTransaction(stage, func(tx *world.Tx) {
+		changes, known := PredictPlacement(tx, &pose, clicked, cube.FaceUp, mgl64.Vec3{.5, 1, .5}, Cobblestone{})
+		if !known {
+			t.Fatal("detached transaction with an exact secondary reader could not predict the placement")
+		}
+		assertPlacementChanges(t, changes, plan.Changes...)
+	})
+	if !complete {
+		t.Error("exact detached transaction did not complete")
+	}
+}
+
+type unavailableSecondarySource struct{ PlacementSource }
+
+func (unavailableSecondarySource) SecondaryBlockLoaded(cube.Pos) (world.Block, bool) {
+	return nil, false
+}
+
+type readsSecondaryPlacement struct{ Cobblestone }
+
+func (readsSecondaryPlacement) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *world.Tx, _ item.User, _ *item.UseContext) bool {
+	if _, loaded := tx.SecondaryBlockLoaded(pos.Side(cube.FaceEast)); !loaded {
+		tx.SetBlock(pos.Side(face), Cobblestone{}, &world.SetOpts{DisableLiquidDisplacement: true})
+		return true
+	}
+	return false
+}
+
+func TestBlock_PredictionNeedsUnavailableExactLayers(t *testing.T) {
+	clicked := cube.Pos{0, 64, 0}
+	target := clicked.Side(cube.FaceUp)
+	world.DefaultBlockRegistry.Finalize()
+	src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{clicked: Stone{}, target: Water{Depth: 7}})
+	exact := unavailableSecondarySource{src}
+	for _, placed := range []world.Block{Cobblestone{}, readsSecondaryPlacement{}} {
+		if changes, known := PredictPlacement(exact, &PlacementPose{}, clicked, cube.FaceUp, mgl64.Vec3{.5, 1, .5}, placed); known {
+			t.Errorf("prediction for %T = %v despite unavailable exact layer data", placed, changes)
+		}
+	}
+}
+
+type cachedDryPlacementSource struct{ PlacementSource }
+
+func (cachedDryPlacementSource) Liquid(cube.Pos) (world.Liquid, bool) {
+	return Water{Still: true, Depth: 8}, false
+}
+
+func TestBlock_PredictionIgnoresUnconfirmedLiquid(t *testing.T) {
+	src := cachedDryPlacementSource{newPlacementTestSource(world.Overworld, nil)}
+	view := newPlacementViewForTest(src)
+	if liquid, wet := view.Liquid(cube.Pos{0, 64, 0}); wet || !view.known {
+		t.Fatalf("liquid = %v, %v, known %v, want known dry terrain", liquid, wet, view.known)
+	}
 }
 
 func TestBlock_PlacementViewSetLiquidUsesVanillaLayer(t *testing.T) {

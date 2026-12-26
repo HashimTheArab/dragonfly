@@ -2,11 +2,13 @@ package world
 
 import (
 	"bytes"
+	"context"
 	"testing"
 
 	"github.com/cinnabar-mc/protocolgen/generated/data"
 	sharedblock "github.com/cinnabar-mc/protocolgen/generated/data/block"
 	shareditem "github.com/cinnabar-mc/protocolgen/generated/data/item"
+	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
 
@@ -56,6 +58,69 @@ func TestSharedPaletteCoversEveryState(t *testing.T) {
 		if _, ok := unknownBlockProps[name]; !ok {
 			t.Errorf("%s has no shared fallback properties", name)
 		}
+	}
+}
+
+func TestGlowLichenModelMatchesSharedPalette(t *testing.T) {
+	palette := NewBlockRegistry()
+	palette.Finalize()
+	for bits := range 64 {
+		b, ok := palette.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(bits)})
+		if !ok {
+			t.Fatalf("lichen state %d is missing", bits)
+		}
+		model := b.Model()
+		if got := model.BBox(cube.Pos{}, nil); len(got) != 0 {
+			t.Errorf("lichen state %d has collision boxes %v", bits, got)
+		}
+		for _, face := range cube.Faces() {
+			if model.FaceSolid(cube.Pos{}, face, nil) {
+				t.Errorf("lichen state %d has solid face %v", bits, face)
+			}
+		}
+		outline, ok := model.(SelectionModel)
+		if !ok {
+			t.Errorf("lichen state %d has no selection box", bits)
+			continue
+		}
+		hash, ok := palette.RuntimeIDToHash(palette.BlockRuntimeID(b))
+		state, found := sharedblock.StateByHash(hash)
+		props, available := sharedblock.PropertiesAt(state.Properties)
+		boxes, hasShape := sharedblock.Shape(props.OutlineShape)
+		if !ok || !found || !available || !hasShape || len(boxes) != 1 {
+			t.Fatalf("lichen state %d needs a single outline in the shared palette", bits)
+		}
+		want := boxes[0]
+		got := outline.SelectionBox()
+		if got != cube.Box(float64(want[0]), float64(want[1]), float64(want[2]), float64(want[3]), float64(want[4]), float64(want[5])) {
+			t.Errorf("lichen state %d outline = %v, want %v", bits, got, want)
+		}
+	}
+}
+
+func TestSetBlockClearsNonLiquidOverlayUnderLichen(t *testing.T) {
+	w := Config{Synchronous: true}.New()
+	defer w.Close()
+	pos := cube.Pos{0, 64, 0}
+	if err := w.Do(func(tx *Tx) {
+		registry := tx.World().conf.Blocks
+		floor, ok := registry.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(1)})
+		ceiling, other := registry.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(2)})
+		overlay, found := registry.BlockByName("minecraft:stone", nil)
+		if !ok || !other || !found {
+			t.Error("fixture blocks are missing")
+			return
+		}
+		tx.SetBlock(pos, floor, nil)
+		column := tx.chunk(ChunkPos{})
+		rid := registry.BlockRuntimeID(overlay)
+		column.SetBlock(0, 64, 0, 1, rid)
+		tx.SetBlock(pos, ceiling, nil)
+		if got := column.Block(0, 64, 0, 1); got != registry.AirRuntimeID() {
+			t.Errorf("secondary runtime ID = %d, want air after placing lichen", got)
+		}
+	}).Wait(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -108,9 +108,9 @@ func (b Bucket) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *world
 		return b.fillFrom(pos, tx, ctx)
 	}
 	liq := b.Content.liquid.WithDepth(8, false)
-	if bl := tx.Block(pos); canDisplace(bl, liq) || replaceableWith(bl, liq) {
+	if bl := tx.Block(pos); canDisplace(bl, liq) || world.CanReplace(bl, liq) {
 		tx.SetLiquid(pos, liq)
-	} else if bl := tx.Block(pos.Side(face)); canDisplace(bl, liq) || replaceableWith(bl, liq) {
+	} else if bl := tx.Block(pos.Side(face)); canDisplace(bl, liq) || world.CanReplace(bl, liq) {
 		tx.SetLiquid(pos.Side(face), liq)
 	} else {
 		return false
@@ -151,19 +151,8 @@ func (b Bucket) EncodeItem() (name string, meta int16) {
 	return "minecraft:bucket", 0
 }
 
-type replaceable interface {
-	ReplaceableBy(b world.Block) bool
-}
-
-func replaceableWith(b world.Block, with world.Block) bool {
-	if r, ok := b.(replaceable); ok {
-		return r.ReplaceableBy(with)
-	}
-	return false
-}
-
 func canDisplace(b world.Block, liq world.Liquid) bool {
-	if d, ok := b.(world.LiquidDisplacer); ok {
+	if d, ok := world.LiquidDisplacerOf(b); ok {
 		return d.CanDisplace(liq)
 	}
 	return false
@@ -237,7 +226,7 @@ func (b Bucket) pickupTargetRay(pos cube.Pos, src BucketPickupSource, bounds cub
 			clear = false
 			return false
 		}
-		if solid, blocked := trace.BlockIntercept(cell, src, src.Block(cell), eye, end); blocked && solid.Position().Sub(eye).LenSqr() <= hit.Position().Sub(eye).LenSqr() {
+		if solid, blocked := trace.BlockSelectionIntercept(cell, src, src.Block(cell), eye, end); blocked && solid.Position().Sub(eye).LenSqr() <= hit.Position().Sub(eye).LenSqr() {
 			clear = false
 			return false
 		}

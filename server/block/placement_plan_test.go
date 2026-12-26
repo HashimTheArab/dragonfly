@@ -334,6 +334,41 @@ func TestBlock_PlanPlacementFreeAim(t *testing.T) {
 	}
 }
 
+func TestBlock_PlanPlacementTriesExactSampleOnOutline(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	support := cube.Pos{0, 64, 0}
+	target := support.Side(cube.FaceEast)
+	pose := PlacementPose{Position: mgl64.Vec3{1.15, 59.55 - 1.62, 0.5}, EyeHeight: 1.62}
+	slab := Slab{Block: Planks{Wood: OakWood()}}
+	opts := PlacementPlanOptions{Reach: 5, Faces: []cube.Face{cube.FaceEast}}
+	for _, minY := range []float64{0.375, 0.4375} {
+		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{
+			support: placementTestOutlineBlock{box: cube.Box(0, minY, 0, 1, minY+0.5, 1)},
+		})
+		plan, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, slab, slab, opts)
+		if !ok || plan.Offset.Y() != 0.5 {
+			t.Errorf("bottom slab plan for minY %v = %+v, %v; want exact click at half height", minY, plan, ok)
+		}
+	}
+}
+
+type placementTestOutlineBlock struct {
+	Stone
+	box cube.BBox
+}
+
+func (b placementTestOutlineBlock) Model() world.BlockModel { return b }
+
+func (b placementTestOutlineBlock) BBox(cube.Pos, world.BlockSource) []cube.BBox {
+	return []cube.BBox{b.box}
+}
+
+func (b placementTestOutlineBlock) SelectionBox() cube.BBox { return b.box }
+
+func (placementTestOutlineBlock) FaceSolid(cube.Pos, cube.Face, world.BlockSource) bool {
+	return true
+}
+
 func TestBlock_PlanUsePlacementEmptiesABucket(t *testing.T) {
 	world.DefaultBlockRegistry.Finalize()
 	target := cube.Pos{0, 64, 0}
@@ -341,14 +376,78 @@ func TestBlock_PlanUsePlacementEmptiesABucket(t *testing.T) {
 	src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{target.Side(cube.FaceDown): Stone{}})
 	water := Water{Still: true, Depth: 8}
 	bucket := item.Bucket{Content: item.LiquidBucketContent(water)}
-	plan, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, user, target, water, bucket, PlacementPlanOptions{Reach: 5})
-	if !ok || plan.Clicked != target.Side(cube.FaceDown) {
-		t.Fatalf("bucket plan = %+v, %v; want a click on the block below", plan, ok)
+	for _, test := range []struct {
+		name    string
+		support world.Block
+		pose    PlacementPose
+		freeAim bool
+		top     float64
+	}{
+		{name: "stone", support: Stone{}, pose: user, top: 1},
+		{name: "thin snow", support: snowState(t, 0), pose: user, top: 0.125},
+		{name: "clicked block accepts only still water", support: placementTestStillWaterReplaceable{}, pose: user, top: 1},
+		{name: "thin snow from below", support: snowState(t, 0), pose: PlacementPose{Position: mgl64.Vec3{0.5, 61, 2.5}, EyeHeight: 1.62}, freeAim: true, top: 0.125},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			support := target.Side(cube.FaceDown)
+			src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{support: test.support})
+			opts := PlacementPlanOptions{Reach: 5, Faces: []cube.Face{cube.FaceUp}}
+			if test.freeAim {
+				if _, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, test.pose, target, water, bucket, opts); ok {
+					t.Fatal("aimed plan reached the top face from below")
+				}
+				opts.FreeAim = true
+			}
+			plan, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, test.pose, target, water, bucket, opts)
+			if !ok || plan.Clicked != support || plan.Face != cube.FaceUp {
+				t.Fatalf("bucket plan = %+v, %v; want a click on the block below", plan, ok)
+			}
+			if plan.Offset.Y() != test.top {
+				t.Fatalf("bucket click height = %v, want %v", plan.Offset.Y(), test.top)
+			}
+			if len(plan.Changes) != 1 || plan.Changes[0].Pos != target || plan.Changes[0].Layer != 0 ||
+				!world.MatchesBuiltState(world.DefaultBlockRegistry, src, target, water, plan.Changes[0].Block) {
+				t.Fatalf("bucket writes %+v, want water at the target", plan.Changes)
+			}
+		})
 	}
-	// The server's bucket leaves a flowing source, which the world settles.
-	if len(plan.Changes) != 1 || plan.Changes[0].Pos != target || !world.MatchesBuiltState(world.DefaultBlockRegistry, src, target, water, plan.Changes[0].Block) {
-		t.Fatalf("bucket writes %+v, want water at the target", plan.Changes)
-	}
+	t.Run("source water stays in lichen", func(t *testing.T) {
+		support := target.Side(cube.FaceDown)
+		lichen, ok := world.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(1)})
+		if !ok {
+			t.Fatal("missing floor lichen")
+		}
+		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{support: lichen})
+		opts := PlacementPlanOptions{Reach: 5, Faces: []cube.Face{cube.FaceUp}}
+		if plan, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, user, target, water, bucket, opts); ok {
+			t.Errorf("planned primary water above lichen: %+v", plan)
+		}
+	})
+
+	t.Run("thin snow beyond reach", func(t *testing.T) {
+		pose := PlacementPose{Position: mgl64.Vec3{0.5, 66.78, 0.5}, EyeHeight: 1.62}
+		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{target.Side(cube.FaceDown): snowState(t, 0)})
+		for _, freeAim := range []bool{false, true} {
+			opts := PlacementPlanOptions{Reach: 5, Faces: []cube.Face{cube.FaceUp}, FreeAim: freeAim}
+			if plan, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, pose, target, water, bucket, opts); ok {
+				t.Errorf("bucket clicked beyond the outline's reach with free aim %v: %+v", freeAim, plan)
+			}
+		}
+	})
+	t.Run("snow face through slab gap", func(t *testing.T) {
+		support := cube.Pos{0, 64, 0}
+		pose := PlacementPose{Position: mgl64.Vec3{5.31, 64.565 - 1.62, 0.5}, EyeHeight: 1.62}
+		src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{
+			support:            snowState(t, 5),
+			cube.Pos{2, 64, 0}: Slab{Block: Stone{}, Top: true},
+			cube.Pos{4, 64, 0}: Slab{Block: Stone{}},
+		})
+		opts := PlacementPlanOptions{Reach: 5, Faces: []cube.Face{cube.FaceEast}}
+		plan, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, pose, support.Side(cube.FaceEast), water, bucket, opts)
+		if !ok || plan.Clicked != support || !mgl64.FloatEqualThreshold(plan.Offset.Y(), 0.375, 1e-4) {
+			t.Fatalf("bucket plan through slab gap = %+v, %v; want the outline midpoint", plan, ok)
+		}
+	})
 	if _, ok := PlanUsePlacement(src, world.DefaultBlockRegistry, user, target, Lava{Still: true, Depth: 8}, bucket, PlacementPlanOptions{Reach: 5}); ok {
 		t.Fatal("a water bucket planned lava")
 	}
@@ -356,6 +455,111 @@ func TestBlock_PlanUsePlacementEmptiesABucket(t *testing.T) {
 	if _, ok := PlanUsePlacement(nether, world.DefaultBlockRegistry, user, target, water, bucket, PlacementPlanOptions{Reach: 5}); ok {
 		t.Fatal("planned water in the Nether, where it evaporates")
 	}
+}
+
+func TestBlock_BucketWaterloggingMatchesWorld(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	lichen, ok := world.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(1)})
+	if !ok {
+		t.Fatal("missing floor lichen")
+	}
+	litter := paletteBlock(t, "minecraft:leaf_litter")
+	snow := snowState(t, 0)
+	for _, test := range []struct {
+		name               string
+		clicked, neighbour world.Block
+		layer              uint8
+		beside             bool
+	}{
+		{name: "clicked lichen", clicked: lichen, layer: 1},
+		{name: "adjacent lichen", clicked: Stone{}, neighbour: lichen, layer: 1, beside: true},
+		{name: "clicked leaf litter", clicked: litter, beside: true},
+		{name: "clicked snow", clicked: snow, beside: true},
+		{name: "adjacent leaf litter", clicked: Stone{}, neighbour: litter, beside: true},
+		{name: "adjacent snow", clicked: Stone{}, neighbour: snow, beside: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			pos := cube.Pos{0, 64, 0}
+			next := pos.Side(cube.FaceUp)
+			terrain := map[cube.Pos]world.Block{pos: test.clicked}
+			if test.neighbour != nil {
+				terrain[next] = test.neighbour
+			}
+			src := newPlacementTestSource(world.Overworld, terrain)
+			water := Water{Depth: 8}
+			bucket := item.Bucket{Content: item.LiquidBucketContent(water)}
+			changes, known, _ := predictPlacementWithLimits(src, &PlacementPose{}, pos, cube.FaceUp, mgl64.Vec3{}, bucket, placementLimits{})
+			if !known {
+				t.Fatal("bucket placement prediction used unknown terrain")
+			}
+			cell := pos
+			if test.beside {
+				cell = next
+			}
+			if test.neighbour != nil && test.layer == 0 {
+				assertPlacementChanges(t, changes)
+			} else {
+				assertPlacementChanges(t, changes, PredictedBlockChange{Pos: cell, Block: water, Layer: test.layer})
+			}
+
+			w := world.Config{Synchronous: true}.New()
+			defer w.Close()
+			runWorld(w, func(tx *world.Tx) {
+				for p, b := range terrain {
+					tx.SetBlock(p, b, nil)
+				}
+				used := bucket.UseOnBlock(pos, cube.FaceUp, mgl64.Vec3{}, tx, nil, &item.UseContext{})
+				if used != (len(changes) == 1) {
+					t.Errorf("bucket used = %v, predicted changes = %+v", used, changes)
+				}
+				if got, wet := tx.Liquid(cell); wet != used || wet && got != water {
+					t.Errorf("liquid at %v = %v, %v", cell, got, wet)
+				}
+				if test.layer == 1 {
+					name, _ := tx.Block(cell).EncodeBlock()
+					if name != "minecraft:glow_lichen" {
+						t.Errorf("waterlogging replaced lichen with %v", tx.Block(cell))
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestBlock_PlanWaterloggingTargetsLichen(t *testing.T) {
+	registry := world.DefaultBlockRegistry
+	registry.Finalize()
+	lichen, ok := registry.BlockByName("minecraft:glow_lichen", map[string]any{"multi_face_direction_bits": int32(1)})
+	if !ok {
+		t.Fatal("missing floor lichen")
+	}
+	target := cube.Pos{0, 65, 0}
+	terrain := map[cube.Pos]world.Block{target: lichen, target.Side(cube.FaceDown): Stone{}}
+	src := newPlacementTestSource(world.Overworld, terrain)
+	pose := PlacementPose{Position: target.Vec3Centre().Add(mgl64.Vec3{0, 2, 0}), EyeHeight: 1.62}
+	water := Water{Depth: 8}
+	bucket := item.Bucket{Content: item.LiquidBucketContent(water)}
+	opts := PlacementPlanOptions{Faces: []cube.Face{cube.FaceUp}, Reach: 5}
+
+	plan, ok := PlanWaterlogging(src, registry, pose, target, water, bucket, opts)
+	if !ok || plan.Clicked != target || plan.Face != cube.FaceUp {
+		t.Fatalf("waterlogging plan = %+v, %v", plan, ok)
+	}
+	assertPlacementChanges(t, plan.Changes, PredictedBlockChange{Pos: target, Block: water, Layer: 1})
+	if _, ok := PlanUsePlacement(src, registry, pose, target, water, bucket, opts); ok {
+		t.Error("primary-layer placement accepted waterlogging")
+	}
+	src.liquids[target] = water
+	if _, ok := PlanWaterlogging(src, registry, pose, target, water, bucket, opts); ok {
+		t.Error("waterlogging plan offered to refill an existing source")
+	}
+}
+
+type placementTestStillWaterReplaceable struct{ Stone }
+
+func (placementTestStillWaterReplaceable) ReplaceableBy(material world.Block) bool {
+	water, ok := material.(Water)
+	return ok && water.Still
 }
 
 func TestBlock_PlanScaffoldStartsASidewaysRow(t *testing.T) {
@@ -386,6 +590,47 @@ func TestBlock_PlanScaffoldStartsASidewaysRow(t *testing.T) {
 	if !ok || cell.X() != 0 || cell.Y() != 65 || plan.Changes[0].Pos != cell {
 		t.Fatalf("scaffold = %v, %+v, %v; want one along the log's axis", cell, plan, ok)
 	}
+	t.Run("legacy dirt scaffold clears hidden secondary water", func(t *testing.T) {
+		wet := target.Side(cube.FaceSouth)
+		src.blocks[wet] = Water{Depth: 7}
+		src.liquids[wet] = Water{Depth: 8, Still: true}
+		defer delete(src.blocks, wet)
+		defer delete(src.liquids, wet)
+
+		cell, plan, ok := PlanScaffold(src, world.DefaultBlockRegistry, user, target, log, Log{Wood: OakWood()}, Dirt{}, func(cell cube.Pos) bool { return cell == wet }, opts)
+		if !ok || cell != wet {
+			t.Fatalf("wet dirt scaffold = %v, %v; want %v", cell, ok, wet)
+		}
+		assertPlacementChanges(t, plan.Changes,
+			PredictedBlockChange{Pos: wet, Block: Air{}, Layer: 1},
+			PredictedBlockChange{Pos: wet, Block: Dirt{}},
+		)
+
+		upright := Log{Wood: OakWood(), Axis: cube.Y}
+		cell, plan, ok = PlanScaffold(src, world.DefaultBlockRegistry, user, target, log, Log{Wood: OakWood()}, upright, func(cell cube.Pos) bool { return cell == wet }, opts)
+		if !ok || cell != wet {
+			t.Fatalf("wet log scaffold = %v, %v; want %v", cell, ok, wet)
+		}
+		assertPlacementChanges(t, plan.Changes,
+			PredictedBlockChange{Pos: wet, Block: Air{}, Layer: 1},
+			PredictedBlockChange{Pos: wet, Block: upright},
+		)
+
+		delete(src.liquids, wet)
+		cell, plan, ok = PlanScaffold(exactPlacementTestSource{src}, world.DefaultBlockRegistry, user, target, log, Log{Wood: OakWood()}, Dirt{}, func(cell cube.Pos) bool { return cell == wet }, opts)
+		if !ok || cell != wet {
+			t.Fatalf("scaffold over known layer-one air = %v, %v; want %v", cell, ok, wet)
+		}
+		assertPlacementChanges(t, plan.Changes, PredictedBlockChange{Pos: wet, Block: Dirt{}})
+	})
+	t.Run("legacy target contains flowing water", func(t *testing.T) {
+		src.blocks[target] = Water{Depth: 7}
+		defer delete(src.blocks, target)
+		cell, _, ok := PlanScaffold(src, world.DefaultBlockRegistry, user, target, log, Log{Wood: OakWood()}, Dirt{}, nil, opts)
+		if !ok || cell.X() != 0 || cell.Y() != 65 {
+			t.Fatalf("scaffold = %v, %v; want one along the submerged log's axis", cell, ok)
+		}
+	})
 	if _, _, ok := PlanScaffold(src, world.DefaultBlockRegistry, user, target, log, Log{Wood: OakWood()}, Dirt{}, func(cube.Pos) bool { return false }, opts); ok {
 		t.Fatal("placed a scaffold where none is allowed")
 	}
@@ -409,8 +654,11 @@ func TestBlock_PlanScaffoldStartsASidewaysRow(t *testing.T) {
 	fence := WoodFence{Wood: OakWood()}
 	corner := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{{1, 64, 0}: Stone{}})
 	opts.Expected = func(pos cube.Pos) (world.Block, bool) { return fence, pos == target }
-	if cell, _, ok := PlanScaffold(corner, world.DefaultBlockRegistry, user, target, fence, fence, Dirt{}, func(cell cube.Pos) bool { return cell == cube.Pos{1, 65, 0} }, opts); !ok || cell != (cube.Pos{1, 65, 0}) {
-		t.Fatalf("fence scaffold = %v, %v; want one on the stone beside it", cell, ok)
+	for _, ground := range []world.Block{Air{}, Water{Depth: 7}} {
+		corner.blocks[target] = ground
+		if cell, _, ok := PlanScaffold(corner, world.DefaultBlockRegistry, user, target, fence, fence, Dirt{}, func(cell cube.Pos) bool { return cell == cube.Pos{1, 65, 0} }, opts); !ok || cell != (cube.Pos{1, 65, 0}) {
+			t.Fatalf("fence scaffold over %T = %v, %v; want one on the stone beside it", ground, cell, ok)
+		}
 	}
 	// A block a scaffold holds up falls or breaks once it is removed.
 	above := target.Side(cube.FaceUp)
@@ -419,6 +667,31 @@ func TestBlock_PlanScaffoldStartsASidewaysRow(t *testing.T) {
 		if cell, _, ok := PlanScaffold(src, world.DefaultBlockRegistry, user, above, held, held, Dirt{}, nil, opts); ok {
 			t.Fatalf("scaffold at %v holds up %T", cell, held)
 		}
+	}
+}
+
+func TestBlock_PlanScaffoldRejectsUnknownLiquidOnRemoval(t *testing.T) {
+	registry := world.DefaultBlockRegistry
+	registry.Finalize()
+	target := cube.Pos{0, 65, 0}
+	above := target.Side(cube.FaceUp)
+	src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{above.Side(cube.FaceEast): Stone{}})
+	pose := PlacementPose{Position: mgl64.Vec3{.5, 65, 2.5}, EyeHeight: 1.62}
+	campfire := Campfire{Facing: cube.North, Type: NormalFire()}
+	opts := PlacementPlanOptions{Reach: 5, FreeAim: true, Faces: []cube.Face{cube.FaceDown}}
+	fence := WoodFence{Wood: OakWood()}
+	allowed := func(cell cube.Pos) bool { return cell == above }
+
+	if _, _, ok := PlanScaffold(src, registry, pose, target, campfire, campfire, fence, allowed, opts); !ok {
+		t.Fatal("no campfire plan with a dry scaffold")
+	}
+	src.blocks[above] = Water{Depth: 7}
+	src.liquids[above] = Water{Depth: 8, Still: true}
+	if _, _, ok := PlanScaffold(src, registry, pose, target, campfire, campfire, fence, allowed, opts); ok {
+		t.Error("planned a campfire below a scaffold with an unknown liquid release")
+	}
+	if _, _, ok := PlanScaffold(exactPlacementTestSource{src}, registry, pose, target, campfire, campfire, fence, allowed, opts); ok {
+		t.Error("planned a campfire that the released water would extinguish")
 	}
 }
 

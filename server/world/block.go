@@ -212,6 +212,24 @@ type LiquidDisplacer interface {
 	SideClosed(pos, side cube.Pos, tx *Tx) bool
 }
 
+// LiquidDisplacerOf returns the displacement behavior of a block, including
+// vanilla states that supply source-water behavior through palette metadata.
+func LiquidDisplacerOf(b Block) (LiquidDisplacer, bool) {
+	if state, ok := b.(unknownBlock); ok && state.sourceWaterloggable {
+		return paletteSourceWaterDisplacer{}, true
+	}
+	displacer, ok := b.(LiquidDisplacer)
+	return displacer, ok
+}
+
+type paletteSourceWaterDisplacer struct{}
+
+func (paletteSourceWaterDisplacer) CanDisplace(b Liquid) bool {
+	return b != nil && b.LiquidType() == "water" && b.LiquidDepth() == 8 && !b.LiquidFalling()
+}
+
+func (paletteSourceWaterDisplacer) SideClosed(cube.Pos, cube.Pos, *Tx) bool { return false }
+
 // lightEmitter is identical to a block.LightEmitter.
 type lightEmitter interface {
 	LightEmissionLevel() uint8
@@ -231,8 +249,14 @@ type replaceableBlock interface {
 
 // CanReplace reports whether current may be replaced by material during placement.
 func CanReplace(current, material Block) bool {
+	if material == nil {
+		return false
+	}
+	if unknown, ok := current.(unknownBlock); ok {
+		return unknown.replacedBy(material)
+	}
 	replaceable, ok := current.(replaceableBlock)
-	return ok && material != nil && replaceable.ReplaceableBy(material)
+	return ok && replaceable.ReplaceableBy(material)
 }
 
 // replaceable checks if the block at the position passed is replaceable with the block passed.

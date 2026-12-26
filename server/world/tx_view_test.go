@@ -87,7 +87,7 @@ func TestBlockTransactionView_TxMethodCoverage(t *testing.T) {
 	classified := make(map[string]struct{})
 	for _, group := range [][]string{
 		// Supported directly by the detached view.
-		{"Event", "Range", "Dimension", "SetBlock", "Block", "BlockLoaded", "Liquid", "SetLiquid", "Redstone"},
+		{"Event", "Range", "Dimension", "SetBlock", "Block", "BlockLoaded", "SecondaryBlockLoaded", "Liquid", "SetLiquid", "Redstone"},
 		// Discarded presentation and scheduling side effects.
 		{"ScheduleBlockUpdate", "AddParticle", "PlayEntityAnimation", "PlaySound"},
 		// Unsupported operations that make the result unreliable.

@@ -8,7 +8,12 @@ import (
 )
 
 // PlacementSource exposes the world state needed to predict a block's
-// UseOnBlock behaviour.
+// UseOnBlock behaviour. Sources that also implement world.SecondaryBlockSource
+// expose the secondary layer even where the primary block is liquid. Ordinary
+// placement plans with legacy sources assume such cells have an empty
+// secondary layer. PredictPlacement requires every affected layer to be known.
+// A detached world.Tx reports the secondary layer as unknown if its view
+// cannot read it.
 type PlacementSource interface {
 	world.LiquidSource
 	BlockLoaded(cube.Pos) (world.Block, bool)
@@ -73,8 +78,10 @@ func PredictPlacement(src PlacementSource, pose *PlacementPose, clickedPos cube.
 type placementLimits struct {
 	// reach is the largest eye distance to each placed cell's centre. Zero
 	// disables the check.
-	reach  float64
-	actors []world.PlacementActor
+	reach                   float64
+	actors                  []world.PlacementActor
+	assumeLegacySingleLayer bool
+	recordLegacyLayerClear  bool
 }
 
 // predictPlacementWithLimits predicts placement and refuses the whole placement
@@ -166,23 +173,45 @@ func (v *placementView) Liquid(pos cube.Pos) (world.Liquid, bool) {
 	if liquid, ok := v.Block(pos).(world.Liquid); ok {
 		return liquid, true
 	}
-	if b, ok := PredictedBlockAt(v.changes, pos, 1); ok {
-		liquid, liquidOK := b.(world.Liquid)
-		return liquid, liquidOK
+	b := v.secondaryBlock(pos)
+	liquid, ok := b.(world.Liquid)
+	return liquid, ok
+}
+
+func (v *placementView) SecondaryBlockLoaded(pos cube.Pos) (world.Block, bool) {
+	b, loaded, _ := v.readSecondaryBlock(pos, false)
+	return b, loaded
+}
+
+func (v *placementView) secondaryBlock(pos cube.Pos) world.Block {
+	b, _, _ := v.readSecondaryBlock(pos, v.limits.assumeLegacySingleLayer)
+	return b
+}
+
+func (v *placementView) readSecondaryBlock(pos cube.Pos, assumeLegacyEmpty bool) (b world.Block, loaded, assumedEmpty bool) {
+	src := PlacementSource(v)
+	for {
+		staged, ok := src.(*placementView)
+		if !ok {
+			break
+		}
+		if b, written := PredictedBlockAt(staged.changes, pos, 1); written {
+			return b, true, false
+		}
+		src = staged.src
 	}
-	primary, ok := v.src.BlockLoaded(pos)
-	if !ok {
-		v.known = false
-		return nil, false
+	b, loaded = world.SecondaryBlockFromSource(src, pos)
+	if loaded {
+		return b, true, false
 	}
-	// PlacementSource.Liquid returns either layer. If the source primary block
-	// is itself liquid, it was already handled above; consulting the source
-	// after a staged primary replacement would otherwise resurrect that stale
-	// layer-zero liquid.
-	if _, primaryLiquid := primary.(world.Liquid); primaryLiquid {
-		return nil, false
+	if _, exact := src.(world.SecondaryBlockSource); assumeLegacyEmpty && !exact {
+		primary, known := src.BlockLoaded(pos)
+		if _, liquid := primary.(world.Liquid); known && liquid {
+			return nil, true, true
+		}
 	}
-	return v.src.Liquid(pos)
+	v.known = false
+	return nil, false, false
 }
 
 func (v *placementView) SetBlock(pos cube.Pos, b world.Block, opts *world.SetOpts) {
@@ -197,24 +226,31 @@ func (v *placementView) SetBlock(pos cube.Pos, b world.Block, opts *world.SetOpt
 		return
 	}
 	oldPrimary := v.Block(pos)
-	oldSecondary, hasSecondary := v.secondaryLiquid(pos, oldPrimary)
+	if _, liquid := oldPrimary.(world.Liquid); liquid {
+		if displaced, _ := world.SecondaryLiquidChange(b, oldPrimary, nil); displaced != nil {
+			v.setSecondaryLiquid(pos, displaced)
+			v.setPrimaryBlock(pos, b)
+			return
+		}
+	}
+	oldSecondary, _, assumedEmpty := v.readSecondaryBlock(pos, v.limits.assumeLegacySingleLayer)
+	if _, air := oldSecondary.(Air); air {
+		oldSecondary = nil
+	}
 
-	if _, air := b.(Air); air && hasSecondary {
-		// Real world transactions move a displaced liquid back to the primary
-		// layer when the containing block is removed.
+	if _, air := b.(Air); air && oldSecondary != nil {
 		v.setSecondaryLiquid(pos, nil)
 		v.setPrimaryBlock(pos, oldSecondary)
 		return
 	}
-	oldPrimaryLiquid, primaryWasLiquid := oldPrimary.(world.Liquid)
-	if displacer, ok := b.(world.LiquidDisplacer); ok {
-		if primaryWasLiquid && displacer.CanDisplace(oldPrimaryLiquid) {
-			v.setSecondaryLiquid(pos, oldPrimaryLiquid)
-		}
-	} else {
-		if hasSecondary {
-			v.setSecondaryLiquid(pos, nil)
-		}
+	liquid, changed := world.SecondaryLiquidChange(b, oldPrimary, oldSecondary)
+	if assumedEmpty && v.limits.recordLegacyLayerClear {
+		_, air := b.(Air)
+		_, displaces := world.LiquidDisplacerOf(b)
+		changed = changed || !air && !displaces
+	}
+	if changed {
+		v.setSecondaryLiquid(pos, liquid)
 	}
 	v.setPrimaryBlock(pos, b)
 }
@@ -224,52 +260,32 @@ func (v *placementView) SetLiquid(pos cube.Pos, liquid world.Liquid) {
 		return
 	}
 	primary := v.Block(pos)
-	_, hasSecondary := v.secondaryLiquid(pos, primary)
 	if liquid == nil {
+		secondary := v.secondaryBlock(pos)
 		if _, primaryLiquid := primary.(world.Liquid); primaryLiquid {
 			v.setPrimaryBlock(pos, Air{})
 		}
-		if hasSecondary {
+		if _, wet := secondary.(world.Liquid); wet {
 			v.setSecondaryLiquid(pos, nil)
 		}
 		return
 	}
 
-	replaceable, canReplace := primary.(Replaceable)
-	displacer, canDisplace := primary.(world.LiquidDisplacer)
-	if (!canReplace || !replaceable.ReplaceableBy(liquid)) && (!canDisplace || !displacer.CanDisplace(liquid)) {
+	displacer, canDisplace := world.LiquidDisplacerOf(primary)
+	if !world.CanReplace(primary, liquid) && (!canDisplace || !displacer.CanDisplace(liquid)) {
 		return
 	}
 	_, primaryIsAir := primary.(Air)
 	_, primaryIsLiquid := primary.(world.Liquid)
 	if primaryIsAir || primaryIsLiquid {
-		if hasSecondary {
+		secondary := v.secondaryBlock(pos)
+		if _, wet := secondary.(world.Liquid); wet {
 			v.setSecondaryLiquid(pos, nil)
 		}
 		v.setPrimaryBlock(pos, liquid)
 		return
 	}
 	v.setSecondaryLiquid(pos, liquid)
-}
-
-func (v *placementView) secondaryLiquid(pos cube.Pos, primary world.Block) (world.Liquid, bool) {
-	if b, ok := PredictedBlockAt(v.changes, pos, 1); ok {
-		liquid, liquidOK := b.(world.Liquid)
-		return liquid, liquidOK
-	}
-	if _, primaryLiquid := primary.(world.Liquid); primaryLiquid {
-		return nil, false
-	}
-	sourcePrimary, ok := v.src.BlockLoaded(pos)
-	if !ok {
-		v.known = false
-		return nil, false
-	}
-	if _, primaryLiquid := sourcePrimary.(world.Liquid); primaryLiquid {
-		return nil, false
-	}
-	liquid, ok := v.src.Liquid(pos)
-	return liquid, ok
 }
 
 func (v *placementView) setPrimaryBlock(pos cube.Pos, b world.Block) {

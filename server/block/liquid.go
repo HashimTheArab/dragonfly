@@ -48,7 +48,7 @@ func tickLiquid(b world.Liquid, pos cube.Pos, tx *world.Tx) {
 		tx.SetLiquid(pos, res)
 		return
 	}
-	displacer, _ := tx.Block(pos).(world.LiquidDisplacer)
+	displacer, _ := world.LiquidDisplacerOf(tx.Block(pos))
 
 	canFlowBelow := canFlowInto(b, tx, pos.Side(cube.FaceDown), false)
 	if b.LiquidFalling() && !canFlowBelow {
@@ -108,7 +108,7 @@ func sourceAround(b world.Liquid, pos cube.Pos, tx *world.Tx) (sourcePresent boo
 		if !ok || side.LiquidType() != b.LiquidType() {
 			return
 		}
-		if displacer, ok := tx.Block(neighbour).(world.LiquidDisplacer); ok && displacer.SideClosed(neighbour, pos, tx) {
+		if displacer, ok := world.LiquidDisplacerOf(tx.Block(neighbour)); ok && displacer.SideClosed(neighbour, pos, tx) {
 			// The side towards this liquid was closed, so this cannot function as a source for this
 			// liquid.
 			return
@@ -147,7 +147,7 @@ func flowInto(b world.Liquid, src, pos cube.Pos, tx *world.Tx, falling bool) boo
 		existingLiquid.Harden(pos, tx, &src)
 		return false
 	}
-	displacer, isDisplacer := existing.(world.LiquidDisplacer)
+	displacer, isDisplacer := world.LiquidDisplacerOf(existing)
 	if isDisplacer {
 		if _, ok := tx.Liquid(pos); ok {
 			// We've got a liquid displacer, and it's got a liquid within it, so we can't flow into this.
@@ -265,7 +265,7 @@ func canFlowInto(b world.Liquid, tx *world.Tx, pos cube.Pos, sideways bool) bool
 		}
 		return true
 	}
-	if dis, ok := bl.(world.LiquidDisplacer); ok {
+	if dis, ok := world.LiquidDisplacerOf(bl); ok {
 		res := b.WithDepth(b.LiquidDepth()-b.SpreadDecay(), !sideways)
 		if dis.CanDisplace(res) {
 			return true

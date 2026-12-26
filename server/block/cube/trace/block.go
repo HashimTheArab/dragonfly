@@ -41,8 +41,25 @@ func (r BlockResult) BlockPosition() cube.Pos {
 // that the ray collided with.
 // BlockIntercept returns a BlockResult with the block collided with and with the colliding vector closest to the start position,
 // if no colliding point was found, a zero BlockResult is returned and ok is false.
-func BlockIntercept(pos cube.Pos, src world.BlockSource, b world.Block, start, end mgl64.Vec3) (result BlockResult, ok bool) {
-	bbs := model.OutlineBoxes(b.Model(), pos, src)
+func BlockIntercept(pos cube.Pos, src world.BlockSource, b world.Block, start, end mgl64.Vec3) (BlockResult, bool) {
+	return interceptBoxes(model.OutlineBoxes(b.Model(), pos, src), pos, start, end)
+}
+
+// BlockCollisionIntercept returns the nearest intersection with a block's collision geometry.
+func BlockCollisionIntercept(pos cube.Pos, src world.BlockSource, b world.Block, start, end mgl64.Vec3) (BlockResult, bool) {
+	return interceptBoxes(b.Model().BBox(pos, src), pos, start, end)
+}
+
+// BlockSelectionIntercept returns the nearest intersection with a block's targeting outline.
+func BlockSelectionIntercept(pos cube.Pos, src world.BlockSource, b world.Block, start, end mgl64.Vec3) (BlockResult, bool) {
+	m := b.Model()
+	if outline, ok := m.(world.SelectionModel); ok {
+		return interceptBoxes([]cube.BBox{outline.SelectionBox()}, pos, start, end)
+	}
+	return BlockIntercept(pos, src, b, start, end)
+}
+
+func interceptBoxes(bbs []cube.BBox, pos cube.Pos, start, end mgl64.Vec3) (result BlockResult, ok bool) {
 	if len(bbs) == 0 {
 		return
 	}
@@ -76,7 +93,18 @@ func BlockIntercept(pos cube.Pos, src world.BlockSource, b world.Block, start, e
 // BlockIntercept, it only reports whether an intersection exists and does not calculate the closest hit position, face,
 // or bounding box.
 func BlockIntersects(pos cube.Pos, src world.BlockSource, b world.Block, start, end mgl64.Vec3) bool {
+	return intersectsModelBoxes(b.Model(), pos, src, start, end)
+}
+
+func blockIntersects(pos cube.Pos, src world.BlockSource, b world.Block, start, end mgl64.Vec3, selection bool) bool {
 	m := b.Model()
+	if outline, ok := m.(world.SelectionModel); selection && ok {
+		return BBoxIntersects(outline.SelectionBox().Translate(pos.Vec3()), start, end)
+	}
+	return intersectsModelBoxes(m, pos, src, start, end)
+}
+
+func intersectsModelBoxes(m world.BlockModel, pos cube.Pos, src world.BlockSource, start, end mgl64.Vec3) bool {
 	switch m.(type) {
 	case model.Empty:
 		return false

@@ -415,17 +415,26 @@ func (tx *Tx) setBlock(pos cube.Pos, b Block, opts *SetOpts) {
 				secondLayer = w.conf.Blocks.Air()
 				b = w.conf.Blocks.BlockByRuntimeIDOrAir(li)
 			}
-		} else if w.conf.Blocks.LiquidDisplacingBlock(rid) {
+		} else {
+			previous := c.Block(x, y, z, 1)
+			next := previous
+			var primary, secondary Block
 			if w.conf.Blocks.LiquidBlock(before) {
-				l := w.conf.Blocks.BlockByRuntimeIDOrAir(before)
-				if b.(LiquidDisplacer).CanDisplace(l.(Liquid)) {
-					c.SetBlock(x, y, z, 1, before)
-					secondLayer = l
+				primary = w.conf.Blocks.BlockByRuntimeIDOrAir(before)
+			}
+			if previous != airRID {
+				secondary = w.conf.Blocks.BlockByRuntimeIDOrAir(previous)
+			}
+			if liquid, changed := SecondaryLiquidChange(b, primary, secondary); changed {
+				next = airRID
+				if liquid != nil {
+					next = w.conf.Blocks.BlockRuntimeID(liquid)
 				}
 			}
-		} else if li := c.Block(x, y, z, 1); li != airRID {
-			c.SetBlock(x, y, z, 1, airRID)
-			secondLayer = w.conf.Blocks.Air()
+			if next != previous {
+				c.SetBlock(x, y, z, 1, next)
+				secondLayer = w.conf.Blocks.BlockByRuntimeIDOrAir(next)
+			}
 		}
 
 		if secondLayer != nil {
@@ -613,7 +622,7 @@ func (tx *Tx) setLiquid(pos cube.Pos, b Liquid) {
 	}
 	x, y, z := uint8(pos[0]), int16(pos[1]), uint8(pos[2])
 	if !replaceable(w, c, pos, b) {
-		if displacer, ok := w.blockInChunk(c, pos).(LiquidDisplacer); !ok || !displacer.CanDisplace(b) {
+		if displacer, ok := LiquidDisplacerOf(w.blockInChunk(c, pos)); !ok || !displacer.CanDisplace(b) {
 			return
 		}
 	}

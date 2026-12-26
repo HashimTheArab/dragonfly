@@ -37,7 +37,7 @@ func neighboursLavaFlammable(pos cube.Pos, tx *world.Tx) bool {
 // ReplaceableBy ...
 func (l Lava) ReplaceableBy(b world.Block) bool {
 	if _, ok := b.(LiquidRemovable); ok {
-		_, displacer := b.(world.LiquidDisplacer)
+		_, displacer := world.LiquidDisplacerOf(b)
 		_, liquid := b.(world.Liquid)
 		return displacer || liquid
 	}

@@ -81,8 +81,10 @@ type BlockState struct {
 // states that haven't yet been added.
 type unknownBlock struct {
 	BlockState
-	light stateLight
-	data  map[string]any
+	light               stateLight
+	selectionOnly       selectionOnlyModel
+	sourceWaterloggable bool
+	data                map[string]any
 	// placementItem supplies inventory semantics without installing block behaviour.
 	placementItem Item
 }
@@ -94,13 +96,37 @@ func IsUnknownBlock(b Block) bool {
 	return unknown
 }
 
+// replacedBy reports whether placing material in the block's cell replaces the
+// block. It is not named ReplaceableBy, as that would make every unknown block
+// satisfy block.Replaceable. More of the same block adds to it instead.
+func (b unknownBlock) replacedBy(material Block) bool {
+	if _, liquid := material.(Liquid); liquid {
+		return false
+	}
+	replaceable := replaceableUnknownBlocks[b.Name]
+	if r, ok := b.placementItem.(replaceableBlock); ok {
+		replaceable = r.ReplaceableBy(material)
+	}
+	if !replaceable {
+		return false
+	}
+	name, _ := material.EncodeBlock()
+	return name != b.Name
+}
+
 // EncodeBlock ...
 func (b unknownBlock) EncodeBlock() (string, map[string]any) {
 	return b.Name, b.Properties
 }
 
 // Model ...
-func (unknownBlock) Model() BlockModel {
+func (b unknownBlock) Model() BlockModel {
+	if metadata, ok := b.placementItem.(interface{ Model() BlockModel }); ok {
+		return metadata.Model()
+	}
+	if b.selectionOnly != 0 {
+		return b.selectionOnly
+	}
 	return unknownModel{}
 }
 
