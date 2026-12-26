@@ -145,6 +145,7 @@ const (
 	hashMelon
 	hashMelonSeeds
 	hashMobSpawner
+	hashMoss
 	hashMossCarpet
 	hashMud
 	hashMudBricks
@@ -164,6 +165,7 @@ const (
 	hashObsidian
 	hashPackedIce
 	hashPackedMud
+	hashPaleMossCarpet
 	hashPinkPetals
 	hashPiston
 	hashPlanks
@@ -830,6 +832,10 @@ func (MobSpawner) Hash() (uint64, uint64) {
 	return hashMobSpawner, 0
 }
 
+func (m Moss) Hash() (uint64, uint64) {
+	return hashMoss, uint64(boolByte(m.Pale))
+}
+
 func (MossCarpet) Hash() (uint64, uint64) {
 	return hashMossCarpet, 0
 }
@@ -904,6 +910,10 @@ func (PackedIce) Hash() (uint64, uint64) {
 
 func (PackedMud) Hash() (uint64, uint64) {
 	return hashPackedMud, 0
+}
+
+func (m PaleMossCarpet) Hash() (uint64, uint64) {
+	return hashPaleMossCarpet, uint64(boolByte(m.UpperPart)) | uint64(m.North.Uint8())<<1 | uint64(m.South.Uint8())<<3 | uint64(m.East.Uint8())<<5 | uint64(m.West.Uint8())<<7
 }
 
 func (p PinkPetals) Hash() (uint64, uint64) {
