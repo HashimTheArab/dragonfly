@@ -6,18 +6,13 @@ import "github.com/df-mc/dragonfly/server/item"
 // not a recipe item type, which a caller decoding recipes from an untrusted source has to
 // handle rather than read as a mismatch.
 func MatchingStacks(has, expected Item) (match, ok bool) {
-	switch has.(type) {
-	case item.Stack, ItemTag:
-	default:
+	hasEmpty, validHas := ingredientEmpty(has)
+	expectedEmpty, validExpected := ingredientEmpty(expected)
+	if !validHas || !validExpected {
 		return false, false
 	}
-	switch expected.(type) {
-	case item.Stack, ItemTag:
-	default:
-		return false, false
-	}
-	if has.Empty() || expected.Empty() {
-		return has.Empty() == expected.Empty(), true
+	if hasEmpty || expectedEmpty {
+		return hasEmpty == expectedEmpty, true
 	}
 	switch expected := expected.(type) {
 	case item.Stack:
@@ -42,6 +37,17 @@ func MatchingStacks(has, expected Item) (match, ok bool) {
 		case ItemTag:
 			return has.Tag() == expected.Tag(), true
 		}
+	}
+	return false, false
+}
+
+// ingredientEmpty checks concrete values so a carried stack need not escape through Item.Empty.
+func ingredientEmpty(in Item) (empty, valid bool) {
+	switch in := in.(type) {
+	case item.Stack:
+		return in.Empty(), true
+	case ItemTag:
+		return in.Empty(), true
 	}
 	return false, false
 }

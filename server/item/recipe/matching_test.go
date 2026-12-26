@@ -52,3 +52,16 @@ func TestMatchingStacks_EmptyAndMetadataSemantics(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchingStacks_CarriedStackAllocations(t *testing.T) {
+	has := item.NewStack(item.IronIngot{}, 3)
+	var expected Item = item.NewStack(item.IronIngot{}, 1).WithValue("variants", true)
+	if allocs := testing.AllocsPerRun(100, func() {
+		match, ok := MatchingStacks(has, expected)
+		if !match || !ok {
+			t.Fatal("iron ingots did not match")
+		}
+	}); allocs != 0 {
+		t.Fatalf("allocations per carried stack comparison = %v", allocs)
+	}
+}
