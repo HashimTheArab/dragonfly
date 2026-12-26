@@ -255,7 +255,7 @@ func TestVanillaCraftingRecipes_DetectsRegisteredItemsInDecodedBundle(t *testing
 	}
 	world.DefaultBlockRegistry.Finalize()
 	mutable := &catalogTestStoredMap{state: 1}
-	fresh := &catalogTestFreshStoredMap{state: 2}
+	fresh := newCatalogTestFreshStoredMap(2)
 	world.RegisterItem(mutable)
 	world.RegisterItem(fresh)
 	world.RegisterItem(&catalogTestStackBundle{
@@ -317,16 +317,23 @@ type catalogTestStoredMap struct{ state int }
 
 func (*catalogTestStoredMap) EncodeItem() (string, int16) { return "minecraft:empty_map", 0 }
 
-type catalogTestFreshStoredMap struct{ state int32 }
+type catalogTestFreshStoredMap struct {
+	name  unique.Handle[string]
+	state int32
+}
 
-func (*catalogTestFreshStoredMap) EncodeItem() (string, int16) { return "minecraft:empty_map", 1 }
+func newCatalogTestFreshStoredMap(state int32) *catalogTestFreshStoredMap {
+	return &catalogTestFreshStoredMap{name: unique.Make("minecraft:empty_map"), state: state}
+}
+
+func (m *catalogTestFreshStoredMap) EncodeItem() (string, int16) { return m.name.Value(), 1 }
 
 func (m *catalogTestFreshStoredMap) EncodeNBT() map[string]any {
 	return map[string]any{"state": m.state}
 }
 
 func (*catalogTestFreshStoredMap) DecodeNBT(data map[string]any) any {
-	return &catalogTestFreshStoredMap{state: data["state"].(int32)}
+	return newCatalogTestFreshStoredMap(data["state"].(int32))
 }
 
 type catalogTestBundleName string
