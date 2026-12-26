@@ -112,7 +112,7 @@ func smithingResult(input, material, template item.Stack, upgrade world.Item) (i
 		target, toArmour := upgrade.(trimmedArmour)
 		if fromArmour && toArmour && target.ArmourTrim().Zero() {
 			if trim := source.ArmourTrim(); !trim.Zero() {
-				trimmed := target.WithTrim(trim)
+				trimmed := previewTrim(target, trim)
 				trimmedType, upgradeType := reflect.TypeOf(trimmed), reflect.TypeOf(upgrade)
 				switch {
 				case trimmedType == upgradeType:
@@ -140,5 +140,17 @@ func smithingResult(input, material, template item.Stack, upgrade world.Item) (i
 	if !ok {
 		return item.Stack{}, fmt.Errorf("input item is not trimmable")
 	}
-	return input.Preview(trimmable.WithTrim(trim), 1), nil
+	return input.Preview(previewTrim(trimmable, trim), 1), nil
+}
+
+// A custom pointer receiver can set the trim in place. Keep the input and the
+// recipe output, shared by every player, out of that call.
+func previewTrim(target item.Trimmable, trim item.ArmourTrim) world.Item {
+	v := reflect.ValueOf(target)
+	if v.Kind() == reflect.Pointer {
+		detached := reflect.New(v.Type().Elem())
+		detached.Elem().Set(v.Elem())
+		target = detached.Interface().(item.Trimmable)
+	}
+	return target.WithTrim(trim)
 }

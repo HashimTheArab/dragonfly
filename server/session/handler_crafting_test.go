@@ -192,10 +192,17 @@ func TestWorkstationResultLoreIsIndependent(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			input = input.WithLore("original")
+			input = input.WithLore("original").WithValue("payload", []byte{1})
 			first, second := tc.preview(t), tc.preview(t)
 			if got := first.Lore()[0]; got != "original" {
 				t.Errorf("first result lore = %q, want original", got)
+			}
+			payload, _ := first.Value("payload")
+			payload.([]byte)[0] = 2
+			for _, stack := range []item.Stack{input, second} {
+				if v, _ := stack.Value("payload"); !reflect.DeepEqual(v, []byte{1}) {
+					t.Errorf("preview modified another stack's data: %v", v)
+				}
 			}
 			first.Lore()[0] = "edited output"
 			if second.Lore()[0] != "original" || input.Lore()[0] != "original" {
@@ -241,6 +248,13 @@ func TestWorkstationPreviewsDoNotAllocateStackIDs(t *testing.T) {
 	}
 }
 
+type mutableTrimTarget struct{ item.Chestplate }
+
+func (target *mutableTrimTarget) WithTrim(trim item.ArmourTrim) world.Item {
+	target.Trim = trim
+	return target
+}
+
 func TestWorkstationSmithingPreservesTrim(t *testing.T) {
 	trim := item.ArmourTrim{Template: item.TemplateSentry(), Material: item.GoldIngot{}}
 	input := item.NewStack(item.Chestplate{Tier: item.ArmourTierDiamond{}, Trim: trim}, 1).Damage(10).WithCustomName("Keep")
@@ -251,6 +265,15 @@ func TestWorkstationSmithingPreservesTrim(t *testing.T) {
 	upgrade.Trim = trim
 	if err != nil || result.Item() != upgrade || result.CustomName() != "Keep" || result.MaxDurability()-result.Durability() != 10 {
 		t.Fatalf("trimmed upgrade = %v, error %v", result, err)
+	}
+	target := &mutableTrimTarget{item.Chestplate{Tier: item.ArmourTierNetherite{}}}
+	result, err = SmithingResult(input, material, template, target)
+	if got, ok := result.Item().(*mutableTrimTarget); err != nil || !ok || got.Trim != trim || !target.Trim.Zero() {
+		t.Errorf("preview changed the recipe: got %v, target %v, err %v", got, target, err)
+	}
+	result, err = SmithingResult(item.NewStack(item.Chestplate{Tier: item.ArmourTierDiamond{}}, 1), material, template, target)
+	if got, ok := result.Item().(*mutableTrimTarget); err != nil || !ok || !got.Trim.Zero() {
+		t.Errorf("next player's result inherited a trim: %v, err %v", got, err)
 	}
 	pointerUpgrade := &item.Chestplate{Tier: item.ArmourTierNetherite{}}
 	result, err = SmithingResult(input, material, template, pointerUpgrade)

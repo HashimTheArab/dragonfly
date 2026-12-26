@@ -413,6 +413,12 @@ func (s Stack) Preview(t world.Item, count int) Stack {
 		s = s.copyPropertiesTo(Stack{item: t, count: s.count})
 	}
 	s.lore = slices.Clone(s.lore)
+	if len(s.data) != 0 {
+		data := make(map[string]any, 1)
+		writeDragonflyData(data, s)
+		s.data = nil
+		readDragonflyData(data, &s)
+	}
 	s.id, s.previewID = 0, new(atomic.Int32)
 	return s
 }
