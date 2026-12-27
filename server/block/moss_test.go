@@ -6,6 +6,7 @@ import (
 	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/df-mc/dragonfly/server/item"
 	"github.com/df-mc/dragonfly/server/world"
+	"github.com/df-mc/dragonfly/server/world/chunk"
 	"github.com/go-gl/mathgl/mgl64"
 )
 
@@ -85,4 +86,111 @@ func TestPaleMossCarpet_Placement(t *testing.T) {
 	}) {
 		t.Fatal("incomplete block transaction")
 	}
+	t.Run("user_without_placer", testPaleMossCarpetFallback)
+	t.Run("legacy_chunk", testPaleMossCarpetLegacyChunk)
+}
+
+func testPaleMossCarpetFallback(t *testing.T) {
+	w := (world.Config{Synchronous: true, RandSource: paleMossGrowthRandom{}}).New()
+	t.Cleanup(func() { _ = w.Close() })
+	pos := cube.Pos{8, 64, 8}
+	below, east, above := pos.Side(cube.FaceDown), pos.Side(cube.FaceEast), pos.Side(cube.FaceUp)
+	user := struct{ item.User }{}
+	if err := w.Do(func(tx *world.Tx) {
+		tx.SetBlock(below, Stone{}, nil)
+		tx.SetBlock(east, Stone{}, nil)
+		tx.SetBlock(east.Side(cube.FaceUp), Stone{}, nil)
+		ctx := &item.UseContext{}
+		used := (PaleMossCarpet{}).UseOnBlock(below, cube.FaceUp, mgl64.Vec3{}, tx, user, ctx)
+		if got := tx.Block(pos); got != (PaleMossCarpet{East: ShortWallConnection()}) {
+			t.Fatalf("placed base = %+v, want short east side", got)
+		}
+		if !used || ctx.CountSub != 1 {
+			t.Fatalf("UseOnBlock = %t, CountSub = %d, want true and 1", used, ctx.CountSub)
+		}
+		if got := tx.Block(above); got != (Air{}) {
+			t.Fatalf("upper before scheduled tick = %+v, want air", got)
+		}
+	}).Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	w.AdvanceTick()
+	if err := w.Do(func(tx *world.Tx) {
+		if got := tx.Block(above); got != (PaleMossCarpet{UpperPart: true, East: ShortWallConnection()}) {
+			t.Fatalf("upper after scheduled tick = %+v, want short east upper side", got)
+		}
+		if got := tx.Block(pos); got != (PaleMossCarpet{East: TallWallConnection()}) {
+			t.Fatalf("base after scheduled tick = %+v, want tall east side", got)
+		}
+	}).Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type paleMossGrowthRandom struct{}
+
+func (paleMossGrowthRandom) Uint64() uint64 { return ^uint64(0) }
+
+func testPaleMossCarpetLegacyChunk(t *testing.T) {
+	br := world.DefaultBlockRegistry
+	br.Finalize()
+	c := chunk.New(br, world.Overworld.Range())
+	c.MarkLegacyStates()
+	dry, wet, supported := cube.Pos{3, 79, 8}, cube.Pos{7, 79, 8}, cube.Pos{11, 79, 8}
+	wants := map[cube.Pos]world.Block{}
+	water := Water{Depth: 8, Still: true}
+	for _, pos := range []cube.Pos{dry, wet, supported} {
+		above, east := pos.Side(cube.FaceUp), pos.Side(cube.FaceEast)
+		set := func(at cube.Pos, b world.Block) {
+			c.SetBlock(uint8(at[0]), int16(at[1]), uint8(at[2]), 0, br.BlockRuntimeID(b))
+		}
+		set(pos.Side(cube.FaceDown), Stone{})
+		set(east, Stone{})
+		set(pos, PaleMossCarpet{East: TallWallConnection()})
+		set(above, PaleMossCarpet{UpperPart: true, East: TallWallConnection()})
+		wants[pos], wants[above] = PaleMossCarpet{East: ShortWallConnection()}, Air{}
+		if pos == wet {
+			c.SetBlock(uint8(above[0]), int16(above[1]), uint8(above[2]), 1, br.BlockRuntimeID(water))
+			wants[above] = water
+		}
+		if pos == supported {
+			west := pos.Side(cube.FaceWest)
+			set(west, Stone{})
+			set(west.Side(cube.FaceUp), Stone{})
+			set(above, PaleMossCarpet{UpperPart: true, East: ShortWallConnection(), West: TallWallConnection()})
+			wants[pos] = PaleMossCarpet{East: ShortWallConnection(), West: TallWallConnection()}
+			wants[above] = PaleMossCarpet{UpperPart: true, West: TallWallConnection()}
+		}
+	}
+	w := (world.Config{Synchronous: true, Provider: paleMossLegacyProvider{c: c}}).New()
+	t.Cleanup(func() { _ = w.Close() })
+	if err := w.Do(func(tx *world.Tx) {
+		for x := -1; x <= 1; x++ {
+			for z := -1; z <= 1; z++ {
+				tx.Block(cube.Pos{x * 16, dry[1], z * 16})
+			}
+		}
+		if c.LegacyStates() {
+			t.Fatal("legacy chunk did not upgrade")
+		}
+		for pos, want := range wants {
+			if got := tx.Block(pos); got != want {
+				t.Errorf("block at %v after upgrade = %#v, want %#v", pos, got, want)
+			}
+		}
+	}).Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type paleMossLegacyProvider struct {
+	world.NopProvider
+	c *chunk.Chunk
+}
+
+func (p paleMossLegacyProvider) LoadColumn(pos world.ChunkPos, _ world.Dimension) (*chunk.Column, error) {
+	if pos == (world.ChunkPos{}) {
+		return &chunk.Column{Chunk: p.c}, nil
+	}
+	return nil, world.ErrColumnNotFound
 }

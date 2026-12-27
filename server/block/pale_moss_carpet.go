@@ -68,32 +68,45 @@ func (m PaleMossCarpet) sides() [4]WallConnectionType {
 }
 
 func (m PaleMossCarpet) DeriveState(pos cube.Pos, src world.BlockSource) world.Block {
-	otherFace := cube.FaceUp
+	basePos, upperPos := pos, pos.Side(cube.FaceUp)
+	upper := m
 	if m.UpperPart {
-		otherFace = cube.FaceDown
+		basePos, upperPos = pos.Side(cube.FaceDown), pos
+		base, ok := src.Block(basePos).(PaleMossCarpet)
+		if !ok || base.UpperPart {
+			return Air{}
+		}
+	} else {
+		upper, _ = src.Block(upperPos).(PaleMossCarpet)
 	}
-	other, ok := src.Block(pos.Side(otherFace)).(PaleMossCarpet)
-	connected := ok && other.UpperPart != m.UpperPart
-	adjacent := other.sides()
-	sides := m.sides()
+	upperSides := upper.sides()
+	var sides [4]WallConnectionType
 	for _, dir := range cube.Directions() {
 		face := dir.Face()
-		at := pos.Side(face)
-		switch {
-		case !src.Block(at).Model().FaceSolid(at, face.Opposite(), src):
-			sides[dir] = NoWallConnection()
-		case m.UpperPart:
-			if !connected || adjacent[dir] == NoWallConnection() {
-				sides[dir] = NoWallConnection()
-			}
-		case connected && adjacent[dir] != NoWallConnection():
-			sides[dir] = TallWallConnection()
-		default:
+		if !paleMossWallSupports(basePos, face, src) {
+			continue
+		}
+		if !m.UpperPart {
 			sides[dir] = ShortWallConnection()
 		}
+		if upper.UpperPart && upperSides[dir] != NoWallConnection() && paleMossWallSupports(upperPos, face, src) {
+			if m.UpperPart {
+				sides[dir] = upperSides[dir]
+			} else {
+				sides[dir] = TallWallConnection()
+			}
+		}
+	}
+	if m.UpperPart && sides == ([4]WallConnectionType{}) {
+		return Air{}
 	}
 	m.North, m.South, m.East, m.West = sides[cube.North], sides[cube.South], sides[cube.East], sides[cube.West]
 	return m
+}
+
+func paleMossWallSupports(pos cube.Pos, face cube.Face, src world.BlockSource) bool {
+	at := pos.Side(face)
+	return src.Block(at).Model().FaceSolid(at, face.Opposite(), src)
 }
 
 func (m PaleMossCarpet) NeighbourUpdateTick(pos, _ cube.Pos, tx *world.Tx) {
@@ -101,8 +114,8 @@ func (m PaleMossCarpet) NeighbourUpdateTick(pos, _ cube.Pos, tx *world.Tx) {
 		breakBlock(m, pos, tx)
 		return
 	}
-	updated := m.DeriveState(pos, tx).(PaleMossCarpet)
-	if updated == (PaleMossCarpet{UpperPart: true}) {
+	updated := m.DeriveState(pos, tx)
+	if updated == (Air{}) {
 		breakBlockNoDrops(m, pos, tx)
 	} else if m != updated {
 		tx.SetBlock(pos, updated, nil)
@@ -117,12 +130,22 @@ func (m PaleMossCarpet) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, t
 	if _, air := tx.Block(pos.Side(cube.FaceDown)).(Air); air {
 		return false
 	}
-	base := m.DeriveState(pos, tx).(PaleMossCarpet)
+	base := m.DeriveState(pos, tx)
+	if ctx == nil {
+		ctx = &item.UseContext{}
+	}
+	count := ctx.CountSub
 	place(tx, pos, base, user, ctx)
-	if placed(ctx) && base != (PaleMossCarpet{}) {
+	if _, ok := user.(Placer); !ok {
+		ctx.SubtractFromCount(1)
+	}
+	if ctx.CountSub <= count {
+		return false
+	}
+	if base != (PaleMossCarpet{}) {
 		tx.ScheduleBlockUpdate(pos, base, 0)
 	}
-	return placed(ctx)
+	return true
 }
 
 // ScheduledTick grows the optional upper fronds after the predictable carpet placement.
@@ -149,8 +172,8 @@ func growPaleMoss(pos cube.Pos, tx *world.Tx, r *rand.Rand) bool {
 		}
 		return ShortWallConnection()
 	}
-	upper := PaleMossCarpet{UpperPart: true, North: side(), South: side(), East: side(), West: side()}.DeriveState(above, tx).(PaleMossCarpet)
-	if upper == (PaleMossCarpet{UpperPart: true}) || upper == existing {
+	upper := PaleMossCarpet{UpperPart: true, North: side(), South: side(), East: side(), West: side()}.DeriveState(above, tx)
+	if upper == (Air{}) || upper == existing {
 		return false
 	}
 	tx.SetBlock(above, upper, nil)
