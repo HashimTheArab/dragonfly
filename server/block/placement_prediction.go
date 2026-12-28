@@ -22,6 +22,10 @@ type PlacementPose struct {
 	Position  mgl64.Vec3
 	Rotation  cube.Rotation
 	EyeHeight float64
+	// Sneaking lets a planned click place against an activatable block, which a
+	// sneaking player holding an item does not activate. EyeHeight must be the
+	// sneaking eye's.
+	Sneaking bool
 }
 
 // PredictedBlockChange is a block write produced by placement behaviour.

@@ -177,10 +177,10 @@ func planSupportClick(src PlacementSource, registry world.BlockRegistry, pose Pl
 	eye := pose.Position.Add(mgl64.Vec3{0, pose.EyeHeight, 0})
 	clicked := func(face cube.Face) cube.Pos { return target.Side(face.Opposite()) }
 	var memo clickMemo
-	if plan, ok := planClick(src, registry, pose, target, required, use, faces, opts, clicked, supportAim(src, eye, opts.Reach, false), false, &memo); ok || !opts.FreeAim || !memo.freeAimMayDiffer(src, faces, clicked, eye, opts.Reach) {
+	if plan, ok := planClick(src, registry, pose, target, required, use, faces, opts, clicked, supportAim(src, pose, eye, opts.Reach, false), false, &memo); ok || !opts.FreeAim || !memo.freeAimMayDiffer(src, pose, faces, clicked, eye, opts.Reach) {
 		return plan, ok
 	}
-	return planClick(src, registry, pose, target, required, use, faces, opts, clicked, supportAim(src, eye, opts.Reach, true), true, &memo)
+	return planClick(src, registry, pose, target, required, use, faces, opts, clicked, supportAim(src, pose, eye, opts.Reach, true), true, &memo)
 }
 
 // PlanItemUse finds a click on target itself that turns it into required when
@@ -199,23 +199,31 @@ func PlanItemUse(src PlacementSource, registry world.BlockRegistry, pose Placeme
 	eye := pose.Position.Add(mgl64.Vec3{0, pose.EyeHeight, 0})
 	clicked := func(cube.Face) cube.Pos { return target }
 	var memo clickMemo
-	if plan, ok := planClick(src, registry, pose, target, required, used, faces, opts, clicked, supportAim(src, eye, opts.Reach, false), false, &memo); ok || !opts.FreeAim || !memo.freeAimMayDiffer(src, faces, clicked, eye, opts.Reach) {
+	if plan, ok := planClick(src, registry, pose, target, required, used, faces, opts, clicked, supportAim(src, pose, eye, opts.Reach, false), false, &memo); ok || !opts.FreeAim || !memo.freeAimMayDiffer(src, pose, faces, clicked, eye, opts.Reach) {
 		return plan, ok
 	}
-	return planClick(src, registry, pose, target, required, used, faces, opts, clicked, supportAim(src, eye, opts.Reach, true), true, &memo)
+	return planClick(src, registry, pose, target, required, used, faces, opts, clicked, supportAim(src, pose, eye, opts.Reach, true), true, &memo)
 }
 
 // clickAim admits a face of clicked and returns how to aim at sample points
 // on it: the facing that reaches each point and the click offset it produces.
 type clickAim func(clicked cube.Pos, face cube.Face) (func(sample mgl64.Vec3) (cube.Rotation, mgl64.Vec3, bool), bool)
 
+// canClickToPlace reports whether a click on b in p's stance places beside it.
+func (p PlacementPose) canClickToPlace(b world.Block) bool {
+	if p.Sneaking {
+		return CanClickToPlaceSneaking(b)
+	}
+	return CanClickToPlace(b)
+}
+
 // supportAim aims at the model of a loaded block a click may place against.
 // A blind aim turns straight to the sample point without requiring the look to
 // reach it first through the terrain.
-func supportAim(src PlacementSource, eye mgl64.Vec3, reach float64, blind bool) clickAim {
+func supportAim(src PlacementSource, pose PlacementPose, eye mgl64.Vec3, reach float64, blind bool) clickAim {
 	return func(clicked cube.Pos, face cube.Face) (func(mgl64.Vec3) (cube.Rotation, mgl64.Vec3, bool), bool) {
 		support, loaded := src.BlockLoaded(clicked)
-		if !loaded || !CanClickToPlace(support) {
+		if !loaded || !pose.canClickToPlace(support) {
 			return nil, false
 		}
 		if !blind {
@@ -268,7 +276,7 @@ const (
 // aimed pass recorded in m did not: a clickable face in reach with a click
 // sample the aimed pass never predicted, or one whose placement read the
 // user's facing.
-func (m *clickMemo) freeAimMayDiffer(src PlacementSource, faces []cube.Face, clickedFor func(cube.Face) cube.Pos, eye mgl64.Vec3, reach float64) bool {
+func (m *clickMemo) freeAimMayDiffer(src PlacementSource, pose PlacementPose, faces []cube.Face, clickedFor func(cube.Face) cube.Pos, eye mgl64.Vec3, reach float64) bool {
 	if src == nil {
 		return false
 	}
@@ -280,7 +288,7 @@ func (m *clickMemo) freeAimMayDiffer(src PlacementSource, faces []cube.Face, cli
 		if clicked.OutOfBounds(src.Range()) || !placementWithinReach(eye, clicked.Vec3Centre(), reach) {
 			continue
 		}
-		if support, loaded := src.BlockLoaded(clicked); !loaded || !CanClickToPlace(support) {
+		if support, loaded := src.BlockLoaded(clicked); !loaded || !pose.canClickToPlace(support) {
 			continue
 		}
 		_, samples := placementClickOffsets(face)
