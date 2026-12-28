@@ -353,15 +353,20 @@ func TestBlock_PlanPlacementSneaksAgainstActivatables(t *testing.T) {
 			src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{target.Side(test.side): test.support})
 			required := NewHopper()
 			required.Facing = test.side
-			for sneaking, want := range map[bool]bool{false: test.standing, true: test.sneaks} {
-				pose := user
-				pose.Sneaking = sneaking
-				plan, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, required, NewHopper(), PlacementPlanOptions{Reach: 6, FreeAim: true})
-				if ok != want {
-					t.Fatalf("sneaking %v: planned %v, want %v", sneaking, ok, want)
+			for _, freeAim := range []bool{false, true} {
+				if _, hopper := test.support.(Hopper); hopper && !freeAim {
+					continue // the planner aims at the middle of a face, which a hopper's top does not have
 				}
-				if ok && (plan.Clicked != target.Side(test.side) || plan.Face != test.side.Opposite()) {
-					t.Fatalf("sneaking %v: clicked %v %v, want the support's near face", sneaking, plan.Clicked, plan.Face)
+				for sneaking, want := range map[bool]bool{false: test.standing, true: test.sneaks} {
+					pose := user
+					pose.Sneaking = sneaking
+					plan, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, required, NewHopper(), PlacementPlanOptions{Reach: 6, FreeAim: freeAim})
+					if ok != want {
+						t.Fatalf("sneaking %v, free aim %v: planned %v, want %v", sneaking, freeAim, ok, want)
+					}
+					if ok && (plan.Clicked != target.Side(test.side) || plan.Face != test.side.Opposite()) {
+						t.Fatalf("sneaking %v, free aim %v: clicked %v %v, want the support's near face", sneaking, freeAim, plan.Clicked, plan.Face)
+					}
 				}
 			}
 		})
