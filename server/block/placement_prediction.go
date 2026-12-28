@@ -17,7 +17,8 @@ type PlacementSource interface {
 }
 
 // PlacementPose is the player state read by orientation-dependent placement rules.
-// PredictPlacement accepts a nil pose when the user is unknown.
+// PredictPlacement accepts a nil pose when the user is unknown. Name the fields in
+// literals, as placement rules may come to read more of the player.
 type PlacementPose struct {
 	Position  mgl64.Vec3
 	Rotation  cube.Rotation
@@ -64,7 +65,7 @@ func PredictedBlockAt(changes []PredictedBlockChange, pos cube.Pos, layer uint8)
 // branch.
 //
 // pose may be nil only when the placed block does not consult player position,
-// rotation or eye height; a placement rule that does makes the result unknown.
+// rotation, eye height or stance. A placement rule that does makes the result unknown.
 // Non-block side effects such as sounds, particles and scheduled updates are
 // intentionally discarded.
 func PredictPlacement(src PlacementSource, pose *PlacementPose, clickedPos cube.Pos, face cube.Face, clickPos mgl64.Vec3, placed world.Block) (changes []PredictedBlockChange, known bool) {
