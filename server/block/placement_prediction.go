@@ -330,6 +330,15 @@ func (u *placementUser) EyeHeight() float64 {
 	return u.pose.EyeHeight
 }
 
+// Sneaking supplies the stance to placement rules that read it.
+func (u *placementUser) Sneaking() bool {
+	if u.pose == nil {
+		u.view.known = false
+		return false
+	}
+	return u.pose.Sneaking
+}
+
 func (u *placementUser) HeldItems() (item.Stack, item.Stack) {
 	u.unsupported()
 	return item.Stack{}, item.Stack{}

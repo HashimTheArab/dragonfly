@@ -348,8 +348,6 @@ func TestBlock_PlanPlacementSneaksAgainstActivatables(t *testing.T) {
 		"hopper below":  {NewHopper(), cube.FaceDown, false, true},
 		"chest beside":  {NewChest(), cube.FaceWest, false, true},
 		"barrel beside": {NewBarrel(), cube.FaceNorth, false, true},
-		"grass below":   {ShortGrass{}, cube.FaceDown, false, false},
-		"air below":     {Air{}, cube.FaceDown, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{target.Side(test.side): test.support})
@@ -367,6 +365,48 @@ func TestBlock_PlanPlacementSneaksAgainstActivatables(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestBlock_CanClickToPlace(t *testing.T) {
+	for name, test := range map[string]struct {
+		clicked          world.Block
+		standing, sneaks bool
+	}{
+		"stone":       {Stone{}, true, true},
+		"chest":       {NewChest(), false, true},
+		"short grass": {ShortGrass{}, false, false},
+		"water":       {Water{}, false, false},
+		"air":         {Air{}, false, false},
+		"nil":         {nil, false, false},
+	} {
+		if standing, sneaks := CanClickToPlace(test.clicked), CanClickToPlaceSneaking(test.clicked); standing != test.standing || sneaks != test.sneaks {
+			t.Errorf("%s: standing %v, sneaking %v; want %v, %v", name, standing, sneaks, test.standing, test.sneaks)
+		}
+	}
+}
+
+// stanceBlock is a caller's block that reads whether its user sneaks.
+type stanceBlock struct{ Stone }
+
+func (stanceBlock) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *world.Tx, user item.User, ctx *item.UseContext) bool {
+	var placedBlock world.Block = Stone{}
+	if sneaking, ok := user.(interface{ Sneaking() bool }); ok && sneaking.Sneaking() {
+		placedBlock = Dirt{}
+	}
+	place(tx, pos.Side(face), placedBlock, user, ctx)
+	return placed(ctx)
+}
+
+func TestBlock_PlanPlacementUserSneaks(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	target := cube.Pos{0, 65, 0}
+	src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{target.Side(cube.FaceDown): Stone{}})
+	for sneaking, want := range map[bool]world.Block{false: Stone{}, true: Dirt{}} {
+		pose := PlacementPose{Position: mgl64.Vec3{2.5, 65, 2.5}, EyeHeight: 1.27, Sneaking: sneaking}
+		if _, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, want, stanceBlock{}, PlacementPlanOptions{Reach: 6, FreeAim: true}); !ok {
+			t.Errorf("sneaking %v: the placed block did not see the stance", sneaking)
+		}
 	}
 }
 
