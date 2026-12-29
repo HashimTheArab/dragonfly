@@ -45,6 +45,14 @@ func TestDurable_BreaksOnVanillaLastUse(t *testing.T) {
 		"minecraft:netherite_chestplate": 592,
 		"minecraft:netherite_leggings":   555,
 		"minecraft:netherite_boots":      481,
+		// Several spear limits in TestSpearRegistration differ from the tool limits below.
+		"minecraft:wooden_spear":    60,
+		"minecraft:stone_spear":     130,
+		"minecraft:copper_spear":    190,
+		"minecraft:iron_spear":      250,
+		"minecraft:golden_spear":    30,
+		"minecraft:diamond_spear":   1560,
+		"minecraft:netherite_spear": 2030,
 	}
 	for tier, damage := range map[string]int{"wooden": 59, "golden": 32, "stone": 131, "copper": 190, "iron": 250, "diamond": 1561, "netherite": 2031} {
 		for _, tool := range []string{"pickaxe", "axe", "shovel", "sword", "hoe"} {
