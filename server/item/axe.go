@@ -32,6 +32,16 @@ func (a Axe) UseOnBlock(pos cube.Pos, _ cube.Face, _ mgl64.Vec3, tx *world.Tx, _
 	return false
 }
 
+// ChangedBlock returns what b becomes when it is stripped.
+func (Axe) ChangedBlock(_ world.BlockSource, _ cube.Pos, _ cube.Face, b world.Block) (world.Block, bool) {
+	s, ok := b.(Strippable)
+	if !ok {
+		return nil, false
+	}
+	res, _, ok := s.Strip()
+	return res, ok
+}
+
 // Strippable represents a block that can be stripped by right-clicking it with
 // an axe.
 type Strippable interface {

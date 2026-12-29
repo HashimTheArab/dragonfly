@@ -10,10 +10,9 @@ import (
 // compared through world.MatchesBuiltState, such as dirt that becomes farmland.
 // The block above pos must leave room for tilling, as the hoe requires.
 func TillsInto(registry world.BlockRegistry, src world.BlockSource, pos cube.Pos, from, wanted world.Block) bool {
-	tillable, ok := from.(item.Tillable)
-	if !ok || wanted == nil || src == nil || !item.CanTillAt(src, pos) {
+	if wanted == nil || src == nil {
 		return false
 	}
-	result, ok := tillable.Till()
+	result, ok := item.Hoe{}.ChangedBlock(src, pos, cube.FaceUp, from)
 	return ok && world.MatchesBuiltState(registry, src, pos, wanted, result)
 }

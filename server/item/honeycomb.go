@@ -24,6 +24,15 @@ func (Honeycomb) UseOnBlock(pos cube.Pos, _ cube.Face, _ mgl64.Vec3, tx *world.T
 	return false
 }
 
+// ChangedBlock returns what b becomes when it is waxed.
+func (Honeycomb) ChangedBlock(_ world.BlockSource, pos cube.Pos, _ cube.Face, b world.Block) (world.Block, bool) {
+	w, ok := b.(waxable)
+	if !ok {
+		return nil, false
+	}
+	return w.Wax(pos, pos.Vec3Centre())
+}
+
 // waxable represents a block that may be waxed.
 type waxable interface {
 	// Wax uses an ink sac on the block, returning the resulting block and a bool specifying if waxing the block was

@@ -11,20 +11,24 @@ type Shears struct{}
 
 // UseOnBlock ...
 func (s Shears) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *world.Tx, _ User, ctx *UseContext) bool {
-	if face == cube.FaceUp || face == cube.FaceDown {
-		// Pumpkins can only be carved when one of the horizontal faces is clicked.
+	res, ok := s.ChangedBlock(tx, pos, face, tx.Block(pos))
+	if !ok {
 		return false
 	}
-	if c, ok := tx.Block(pos).(carvable); ok {
-		if res, ok := c.Carve(face); ok {
-			// TODO: Drop pumpkin seeds.
-			tx.SetBlock(pos, res, nil)
+	// TODO: Drop pumpkin seeds.
+	tx.SetBlock(pos, res, nil)
+	ctx.DamageItem(1)
+	return true
+}
 
-			ctx.DamageItem(1)
-			return true
-		}
+// ChangedBlock returns what b becomes when it is carved. Pumpkins can only be
+// carved when one of the horizontal faces is clicked.
+func (Shears) ChangedBlock(_ world.BlockSource, _ cube.Pos, face cube.Face, b world.Block) (world.Block, bool) {
+	c, ok := b.(carvable)
+	if !ok || face == cube.FaceUp || face == cube.FaceDown {
+		return nil, false
 	}
-	return false
+	return c.Carve(face)
 }
 
 // carvable represents a block that may be carved by using shears on it.
