@@ -43,11 +43,11 @@ type AmbientStater interface {
 // Neither the state wanted derives from its neighbours, such as a stair's
 // corner, nor its ambient state, such as a crop's growth, is compared as
 // wanted holds it: placing a block chooses neither. actual matches when it is
-// the variant of SamePlacedVariant and either wanted's own state, which needs
-// no terrain, or equal to wanted once wanted takes its ambient state and both
-// derive against src. Deriving both keeps a neighbour that DeriveState does not
-// know, such as one without an implementation, from telling them apart.
-func MatchesBuiltState(registry BlockRegistry, src BlockSource, pos cube.Pos, wanted, actual Block) bool {
+// the variant of SamePlacedVariant and equal to wanted once wanted takes its
+// ambient state and both derive as if nothing stood around them. The terrain in
+// src is not read, so a neighbour that DeriveState does not know, such as one
+// without an implementation, cannot tell them apart.
+func MatchesBuiltState(registry BlockRegistry, _ BlockSource, pos cube.Pos, wanted, actual Block) bool {
 	if registry == nil || wanted == nil || actual == nil || !SamePlacedVariant(wanted, actual) {
 		return false
 	}
@@ -75,12 +75,10 @@ func MatchesBuiltState(registry BlockRegistry, src BlockSource, pos cube.Pos, wa
 		}
 	}
 	if isDeriver {
-		if src == nil {
-			return false
-		}
-		wanted = wanted.(StateDeriver).DeriveState(pos, src)
+		empty := emptySource{air: registry.Air()}
+		wanted = wanted.(StateDeriver).DeriveState(pos, empty)
 		if deriver, ok := actual.(StateDeriver); ok {
-			actual = deriver.DeriveState(pos, src)
+			actual = deriver.DeriveState(pos, empty)
 			actualBase, actualHash = actual.Hash()
 		}
 	}
@@ -98,6 +96,12 @@ func MatchesBuiltState(registry BlockRegistry, src BlockSource, pos cube.Pos, wa
 	actualID, actualKnown := registry.StateToRuntimeID(actualName, actualProperties)
 	return wantedKnown && actualKnown && wantedID == actualID
 }
+
+// emptySource is a BlockSource with nothing but air.
+type emptySource struct{ air Block }
+
+// Block returns air.
+func (s emptySource) Block(cube.Pos) Block { return s.air }
 
 // redstoneStateProperties are the properties that redstone power sets on blocks
 // without an implementation, which have no AmbientStater to name them.
