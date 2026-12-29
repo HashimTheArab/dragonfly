@@ -1,6 +1,7 @@
 package world
 
 import (
+	"maps"
 	"math"
 
 	"github.com/df-mc/dragonfly/server/block/cube"
@@ -43,8 +44,9 @@ type AmbientStater interface {
 // corner, nor its ambient state, such as a crop's growth, is compared as
 // wanted holds it: placing a block chooses neither. actual matches when it is
 // the variant of SamePlacedVariant and either wanted's own state, which needs
-// no terrain, or wanted once it takes actual's ambient state and derives
-// against src.
+// no terrain, or equal to wanted once wanted takes its ambient state and both
+// derive against src. Deriving both keeps a neighbour that DeriveState does not
+// know, such as one without an implementation, from telling them apart.
 func MatchesBuiltState(registry BlockRegistry, src BlockSource, pos cube.Pos, wanted, actual Block) bool {
 	if registry == nil || wanted == nil || actual == nil || !SamePlacedVariant(wanted, actual) {
 		return false
@@ -77,6 +79,10 @@ func MatchesBuiltState(registry BlockRegistry, src BlockSource, pos cube.Pos, wa
 			return false
 		}
 		wanted = wanted.(StateDeriver).DeriveState(pos, src)
+		if deriver, ok := actual.(StateDeriver); ok {
+			actual = deriver.DeriveState(pos, src)
+			actualBase, actualHash = actual.Hash()
+		}
 	}
 	if hashed {
 		if base, hash := wanted.Hash(); hash != math.MaxUint64 {
@@ -85,9 +91,42 @@ func MatchesBuiltState(registry BlockRegistry, src BlockSource, pos cube.Pos, wa
 	}
 	wantedName, wantedProperties := wanted.EncodeBlock()
 	actualName, actualProperties := actual.EncodeBlock()
+	if IsUnknownBlock(wanted) {
+		wantedName, wantedProperties = withRedstoneState(wantedName, wantedProperties, actualName, actualProperties)
+	}
 	wantedID, wantedKnown := registry.StateToRuntimeID(wantedName, wantedProperties)
 	actualID, actualKnown := registry.StateToRuntimeID(actualName, actualProperties)
 	return wantedKnown && actualKnown && wantedID == actualID
+}
+
+// redstoneStateProperties are the properties that redstone power sets on blocks
+// without an implementation, which have no AmbientStater to name them.
+var redstoneStateProperties = [...]string{"powered_bit", "powered_shelf_type", "rail_data_bit", "redstone_signal", "triggered_bit"}
+
+// withRedstoneState returns the state of a block without an implementation with
+// the part that redstone power decides copied from an actual state, such as
+// whether a rail is powered or a lamp is lit.
+func withRedstoneState(name string, properties map[string]any, actualName string, actualProperties map[string]any) (string, map[string]any) {
+	const lamp, litLamp = "minecraft:redstone_lamp", "minecraft:lit_redstone_lamp"
+	if name == lamp && actualName == litLamp || name == litLamp && actualName == lamp {
+		return actualName, properties
+	}
+	if name != actualName {
+		return name, properties
+	}
+	cloned := false
+	for _, key := range redstoneStateProperties {
+		value, ok := properties[key]
+		actual, found := actualProperties[key]
+		if !ok || !found || value == actual {
+			continue
+		}
+		if !cloned {
+			properties, cloned = maps.Clone(properties), true
+		}
+		properties[key] = actual
+	}
+	return name, properties
 }
 
 // worldSource is a wrapper around a world transaction that implements BlockSource.

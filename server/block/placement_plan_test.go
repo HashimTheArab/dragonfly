@@ -177,6 +177,23 @@ func TestBlock_MatchesBuiltStateIgnoresOnlyAmbientState(t *testing.T) {
 	world.DefaultBlockRegistry.Finalize()
 	src := newPlacementTestSource(world.Overworld, nil)
 	pos := cube.Pos{0, 64, 0}
+	unimplemented := func(name string, properties map[string]any) world.Block {
+		b, ok := world.DefaultBlockRegistry.BlockByName("minecraft:"+name, properties)
+		if !ok || !world.IsUnknownBlock(b) {
+			t.Fatalf("%s %v is not an unimplemented block state", name, properties)
+		}
+		return b
+	}
+	rail := func(name string, direction int32, powered bool) world.Block {
+		return unimplemented(name, map[string]any{"rail_direction": direction, "rail_data_bit": powered})
+	}
+	lamp, litLamp := unimplemented("redstone_lamp", nil), unimplemented("lit_redstone_lamp", nil)
+	rod := func(facing int32, powered bool) world.Block {
+		return unimplemented("lightning_rod", map[string]any{"facing_direction": facing, "powered_bit": powered})
+	}
+	// Wire joined to blocks the server knows and DeriveState, reading only air
+	// here, does not.
+	joined := RedstoneWire{Connections: WireConnections{north: SideWireConnection(), south: SideWireConnection()}}
 	for _, test := range []struct {
 		name           string
 		wanted, actual world.Block
@@ -187,6 +204,18 @@ func TestBlock_MatchesBuiltStateIgnoresOnlyAmbientState(t *testing.T) {
 		{name: "cocoa facing", wanted: CocoaBean{Facing: cube.North}, actual: CocoaBean{Facing: cube.South, Age: 2}},
 		{name: "berry bush age", wanted: SweetBerryBush{}, actual: SweetBerryBush{Age: 3}, match: true},
 		{name: "wire power", wanted: RedstoneWire{Power: 15}, actual: RedstoneWire{}.DeriveState(pos, src), match: true},
+		{name: "wire shape", wanted: RedstoneWire{}, actual: joined, match: true},
+		{name: "wire shape and power", wanted: joined, actual: RedstoneWire{Power: 7}, match: true},
+		{name: "powered rail", wanted: rail("golden_rail", 0, false), actual: rail("golden_rail", 0, true), match: true},
+		{name: "unpowered rail", wanted: rail("activator_rail", 1, true), actual: rail("activator_rail", 1, false), match: true},
+		{name: "detector rail", wanted: rail("detector_rail", 1, false), actual: rail("detector_rail", 1, true), match: true},
+		{name: "rail direction", wanted: rail("golden_rail", 0, false), actual: rail("golden_rail", 1, true)},
+		{name: "rail kind", wanted: rail("golden_rail", 0, false), actual: rail("activator_rail", 0, false)},
+		{name: "lit lamp", wanted: lamp, actual: litLamp, match: true},
+		{name: "unlit lamp", wanted: litLamp, actual: lamp, match: true},
+		{name: "lamp for a rail", wanted: rail("golden_rail", 0, false), actual: litLamp},
+		{name: "powered lightning rod", wanted: rod(1, false), actual: rod(1, true), match: true},
+		{name: "lightning rod facing", wanted: rod(1, false), actual: rod(2, true)},
 		{name: "wood door", wanted: WoodDoor{}, actual: WoodDoor{Open: true}, match: true},
 		{name: "iron door", wanted: IronDoor{}, actual: IronDoor{Open: true}, match: true},
 		{name: "copper door", wanted: CopperDoor{}, actual: CopperDoor{Open: true}, match: true},
