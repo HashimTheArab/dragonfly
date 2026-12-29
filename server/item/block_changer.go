@@ -26,8 +26,12 @@ func BlockChangers() []BlockChanger {
 
 // BlockChangerFor returns the kind of item that turns from, the block at pos in
 // src, into wanted, compared through world.MatchesBuiltState. The item may have
-// to be used more than once, such as an axe scraping copper stage by stage.
+// to be used more than once, such as an axe scraping copper stage by stage. It
+// returns false when from already matches.
 func BlockChangerFor(registry world.BlockRegistry, src world.BlockSource, pos cube.Pos, from, wanted world.Block) (BlockChanger, bool) {
+	if world.MatchesBuiltState(registry, src, pos, wanted, from) {
+		return nil, false
+	}
 	for _, changer := range BlockChangers() {
 		for _, face := range cube.HorizontalFaces() {
 			b := from

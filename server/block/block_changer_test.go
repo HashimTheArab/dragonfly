@@ -36,6 +36,7 @@ func TestItem_BlockChangerFor(t *testing.T) {
 		{name: "till dirt", from: Dirt{}, wanted: Farmland{Hydration: 7}, want: item.Hoe{}},
 		{name: "till dirt under a block", src: covered, from: Dirt{}, wanted: Farmland{}},
 		{name: "carve a pumpkin", from: Pumpkin{}, wanted: Pumpkin{Carved: true, Facing: cube.West}, want: item.Shears{}},
+		{name: "wax a sign that already matches", from: Sign{Wood: OakWood(), Attach: StandingAttachment(0)}, wanted: Sign{Wood: OakWood(), Attach: StandingAttachment(0)}},
 		{name: "the right block", from: Stone{}, wanted: Stone{}},
 		{name: "another block", from: Stone{}, wanted: Dirt{}},
 	} {
