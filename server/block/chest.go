@@ -248,6 +248,10 @@ func (c Chest) pair(tx *world.Tx, pos, pairPos cube.Pos) (ch, pair Chest, ok boo
 	}
 	m := new(sync.RWMutex)
 	v := make(map[ContainerViewer]struct{})
+	if pair.inventory == nil {
+		// A chest whose block entity data has not arrived has no inventory yet.
+		pair.inventory = inventory.New(27, nil)
+	}
 	left, right := c.inventory.Clone(nil), pair.inventory.Clone(nil)
 	if pos.Side(c.Facing.RotateRight().Face()) == pairPos {
 		left, right = right, left

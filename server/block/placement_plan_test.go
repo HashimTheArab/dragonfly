@@ -334,6 +334,127 @@ func TestBlock_PlanPlacementFreeAim(t *testing.T) {
 	}
 }
 
+func TestBlock_PlanPlacementSneaksAgainstActivatables(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	target := cube.Pos{0, 65, 0}
+	user := PlacementPose{Position: mgl64.Vec3{2.5, 65, 2.5}, EyeHeight: 1.27}
+	for name, test := range map[string]struct {
+		support          world.Block
+		side             cube.Face
+		standing, sneaks bool
+	}{
+		"stone below":   {Stone{}, cube.FaceDown, true, true},
+		"chest below":   {NewChest(), cube.FaceDown, false, true},
+		"hopper below":  {NewHopper(), cube.FaceDown, false, true},
+		"chest beside":  {NewChest(), cube.FaceWest, false, true},
+		"barrel beside": {NewBarrel(), cube.FaceNorth, false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{target.Side(test.side): test.support})
+			required := NewHopper()
+			required.Facing = test.side
+			for _, freeAim := range []bool{false, true} {
+				if _, hopper := test.support.(Hopper); hopper && !freeAim {
+					continue // the planner aims at the middle of a face, which a hopper's top does not have
+				}
+				for sneaking, want := range map[bool]bool{false: test.standing, true: test.sneaks} {
+					pose := user
+					pose.Sneaking = sneaking
+					plan, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, required, NewHopper(), PlacementPlanOptions{Reach: 6, FreeAim: freeAim})
+					if ok != want {
+						t.Fatalf("sneaking %v, free aim %v: planned %v, want %v", sneaking, freeAim, ok, want)
+					}
+					if ok && (plan.Clicked != target.Side(test.side) || plan.Face != test.side.Opposite()) {
+						t.Fatalf("sneaking %v, free aim %v: clicked %v %v, want the support's near face", sneaking, freeAim, plan.Clicked, plan.Face)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestBlock_PlanPlacementPairsRegistryChest(t *testing.T) {
+	registry := world.DefaultBlockRegistry
+	registry.Finalize()
+	support, ok := registry.BlockByName("minecraft:chest", map[string]any{"minecraft:cardinal_direction": "south"})
+	if !ok {
+		t.Fatal("south-facing chest is missing from the registry")
+	}
+	target := cube.Pos{0, 65, 0}
+	clicked := target.Side(cube.FaceWest)
+	src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{clicked: support})
+	pose := PlacementPose{Position: mgl64.Vec3{0.5, 65, 2.5}, EyeHeight: 1.27, Sneaking: true}
+	opts := PlacementPlanOptions{Reach: 6, FreeAim: true, Expected: func(pos cube.Pos) (world.Block, bool) {
+		return support, pos == target || pos == clicked
+	}}
+	plan, ok := PlanPlacement(src, registry, pose, target, support, NewChest(), opts)
+	if !ok || plan.Clicked != clicked || plan.Face != cube.FaceEast {
+		t.Fatalf("plan = %+v, %v, want a click on the east face of the registry chest", plan, ok)
+	}
+	for pos, other := range map[cube.Pos]cube.Pos{target: clicked, clicked: target} {
+		b, _ := PredictedBlockAt(plan.Changes, pos, 0)
+		chest, ok := b.(Chest)
+		if !ok || !chest.Paired() || chest.pairPos(pos) != other || chest.pairInv == nil || chest.pairInv.Size() != 54 {
+			t.Fatalf("change at %v = %#v, want one half of a paired chest", pos, b)
+		}
+	}
+}
+
+func TestBlock_CanClickToPlace(t *testing.T) {
+	for name, test := range map[string]struct {
+		clicked          world.Block
+		standing, sneaks bool
+	}{
+		"stone":       {Stone{}, true, true},
+		"chest":       {NewChest(), false, true},
+		"short grass": {ShortGrass{}, false, false},
+		"water":       {Water{}, false, false},
+		"air":         {Air{}, false, false},
+		"nil":         {nil, false, false},
+	} {
+		if standing, sneaks := CanClickToPlace(test.clicked), CanClickToPlaceSneaking(test.clicked); standing != test.standing || sneaks != test.sneaks {
+			t.Errorf("%s: standing %v, sneaking %v; want %v, %v", name, standing, sneaks, test.standing, test.sneaks)
+		}
+	}
+}
+
+// stanceBlock is a caller's block that reads whether its user sneaks.
+type stanceBlock struct{ Stone }
+
+func (stanceBlock) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *world.Tx, user item.User, ctx *item.UseContext) bool {
+	stance, ok := user.(interface{ Sneaking() bool })
+	if !ok {
+		return false
+	}
+	var placedBlock world.Block = Stone{}
+	if stance.Sneaking() {
+		placedBlock = Dirt{}
+	}
+	place(tx, pos.Side(face), placedBlock, user, ctx)
+	return placed(ctx)
+}
+
+func TestBlock_PlanPlacementUserSneaks(t *testing.T) {
+	world.DefaultBlockRegistry.Finalize()
+	target := cube.Pos{0, 65, 0}
+	for name, test := range map[string]struct {
+		sneaking      bool
+		support, want world.Block
+	}{
+		"standing on stone": {false, Stone{}, Stone{}},
+		"sneaking on stone": {true, Stone{}, Dirt{}},
+		"sneaking on chest": {true, NewChest(), Dirt{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := newPlacementTestSource(world.Overworld, map[cube.Pos]world.Block{target.Side(cube.FaceDown): test.support})
+			pose := PlacementPose{Position: mgl64.Vec3{2.5, 65, 2.5}, EyeHeight: 1.27, Sneaking: test.sneaking}
+			if _, ok := PlanPlacement(src, world.DefaultBlockRegistry, pose, target, test.want, stanceBlock{}, PlacementPlanOptions{Reach: 6, FreeAim: true}); !ok {
+				t.Fatal("the placed block did not see the stance")
+			}
+		})
+	}
+}
+
 func TestBlock_PlanUsePlacementEmptiesABucket(t *testing.T) {
 	world.DefaultBlockRegistry.Finalize()
 	target := cube.Pos{0, 64, 0}
