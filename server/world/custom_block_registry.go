@@ -78,12 +78,14 @@ func newCustomBlockStateSpace(name string, names []string, values [][]any) (cust
 		if start < 16 && !kept {
 			space.spare = 16 - start
 		}
-		// The last of several states past them that share a name holds the value.
-		if j := slices.IndexFunc(space.states, func(s customBlockState) bool { return s.name == stateName && !s.kept }); j >= 0 {
-			space.states[j].values = values[i]
-		}
-		space.states = append(space.states, customBlockState{stateName, values[i], kept})
 		start += n
+		state := customBlockState{stateName, values[i], kept}
+		// The last of several states past them that share a name replaces the others.
+		if j := slices.IndexFunc(space.states, func(s customBlockState) bool { return s.name == stateName && !s.kept }); j >= 0 {
+			space.states[j] = state
+			continue
+		}
+		space.states = append(space.states, state)
 	}
 	return space, nil
 }
