@@ -81,8 +81,12 @@ type BlockState struct {
 // states that haven't yet been added.
 type unknownBlock struct {
 	BlockState
-	light stateLight
-	data  map[string]any
+	// space and permutation stand in for Properties in a state of a server's custom block, as a palette
+	// may hold hundreds of thousands of them. EncodeBlock gives the properties of either kind.
+	space       *customBlockStateSpace
+	permutation uint16
+	light       stateLight
+	data        map[string]any
 	// placementItem supplies inventory semantics without installing block behaviour.
 	placementItem Item
 }
@@ -94,8 +98,21 @@ func IsUnknownBlock(b Block) bool {
 	return unknown
 }
 
+// BlockName returns the name EncodeBlock gives b. Unlike EncodeBlock, it does not build the properties of a
+// server's custom block.
+func BlockName(b Block) string {
+	if unknown, ok := b.(unknownBlock); ok {
+		return unknown.Name
+	}
+	name, _ := b.EncodeBlock()
+	return name
+}
+
 // EncodeBlock ...
 func (b unknownBlock) EncodeBlock() (string, map[string]any) {
+	if b.space != nil {
+		return b.Name, b.space.properties(b.permutation)
+	}
 	return b.Name, b.Properties
 }
 

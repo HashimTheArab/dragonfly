@@ -3,6 +3,7 @@ package world
 import (
 	"fmt"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -377,6 +378,84 @@ func TestAddCustomBlocks_AdvertisedLightEmission(t *testing.T) {
 						t.Errorf("MinimumFilteringBlock = %d, want %d", got, test.minimum)
 					}
 				}
+			}
+		})
+	}
+}
+
+// TestAddCustomBlocksStatesFollowPermutationOrder checks that a state's properties, which are read from
+// its permutation, are the ones its runtime ID and network hash were given.
+func TestAddCustomBlocksStatesFollowPermutationOrder(t *testing.T) {
+	entry := protocol.BlockEntry{Name: "test:block", Properties: map[string]any{"properties": []any{
+		map[string]any{"name": "test:a", "enum": []any{"x", "y", "z"}},
+		map[string]any{"name": "test:b", "enum": []any{uint8(0), uint8(1)}},
+	}}}
+	want := []map[string]any{
+		{"test:a": "x", "test:b": uint8(0)}, {"test:a": "y", "test:b": uint8(0)}, {"test:a": "z", "test:b": uint8(0)},
+		{"test:a": "x", "test:b": uint8(1)}, {"test:a": "y", "test:b": uint8(1)}, {"test:a": "z", "test:b": uint8(1)},
+	}
+	for name, build := range map[string]func([]protocol.BlockEntry) (BlockRegistry, error){
+		"network": NewNetworkBlockRegistry, "custom": NewCustomBlockRegistry,
+	} {
+		t.Run(name, func(t *testing.T) {
+			registry, err := build([]protocol.BlockEntry{entry})
+			if err != nil {
+				t.Fatal(err)
+			}
+			first, ok := registry.StateToRuntimeID("test:block", want[0])
+			if !ok {
+				t.Fatal("first state has no runtime ID")
+			}
+			for i, properties := range want {
+				rid := first + uint32(i)
+				if _, got, _ := registry.RuntimeIDToState(rid); !maps.Equal(got, properties) {
+					t.Errorf("state %d = %v, want %v", i, got, properties)
+				}
+				b, _ := registry.BlockByRuntimeID(rid)
+				if got := registry.BlockRuntimeID(b); got != rid {
+					t.Errorf("BlockRuntimeID(state %d) = %d, want %d", i, got, rid)
+				}
+				wantHash, _ := networkBlockHash("test:block", properties, nil)
+				if hash, _ := registry.RuntimeIDToHash(rid); hash != wantHash {
+					t.Errorf("state %d hash = %08x, want %08x", i, hash, wantHash)
+				}
+			}
+		})
+	}
+}
+
+// TestAddCustomBlocksLimitsMemory checks that the limit follows what the states take, and that the error
+// covers the whole palette rather than the blocks up to the limit.
+func TestAddCustomBlocksLimitsMemory(t *testing.T) {
+	block := func(name string, values ...any) protocol.BlockEntry {
+		properties := make([]any, 4)
+		for i := range properties {
+			properties[i] = map[string]any{"name": fmt.Sprintf("test:%d", i), "enum": values}
+		}
+		return protocol.BlockEntry{Name: name, Properties: map[string]any{"properties": properties}}
+	}
+	long := make([]any, 8)
+	for i := range long {
+		long[i] = strings.Repeat("v", 32000) + fmt.Sprint(i)
+	}
+	small := make([]any, 16)
+	for i := range small {
+		small[i] = int32(i)
+	}
+	var many []protocol.BlockEntry
+	for i := range 12 {
+		many = append(many, block(fmt.Sprintf("test:many_%d", i), small...))
+	}
+	for name, test := range map[string]struct {
+		entries []protocol.BlockEntry
+		want    string
+	}{
+		"many states": {many, "786432 custom states take about 180 MB, over the limit of 160 MB"},
+		"long values": {[]protocol.BlockEntry{block("test:long", long...)}, "4096 custom states take about 1000 MB, over the limit of 160 MB"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := NewNetworkBlockRegistry(test.entries); err == nil || err.Error() != test.want {
+				t.Fatalf("error = %v, want %s", err, test.want)
 			}
 		})
 	}
