@@ -453,29 +453,42 @@ func TestAddCustomBlocksLimitsMemory(t *testing.T) {
 	for i := range 1 << 17 {
 		single = append(single, block(fmt.Sprintf("test:single_%d", i), int32(0)))
 	}
-	// The client drops a property past 16 bits, but the registry still holds its values.
+	// Each value is one state's, so the values themselves weigh as much as the states.
+	distinct := make([]any, 200)
+	for i := range distinct {
+		distinct[i] = strings.Repeat("v", 256) + fmt.Sprint(i)
+	}
+	var valued []protocol.BlockEntry
+	for i := range 1000 {
+		valued = append(valued, protocol.BlockEntry{Name: fmt.Sprintf("test:valued_%d", i), Properties: map[string]any{"properties": []any{
+			map[string]any{"name": "test:a", "enum": distinct},
+		}}})
+	}
+	// The client drops a property past 16 bits, so the registry keeps one of its values.
 	dropped := make([]any, 17)
 	for i := range dropped {
 		dropped[i] = map[string]any{"name": fmt.Sprintf("test:%d", i), "enum": []any{int32(0)}}
 	}
-	distinct := make([]any, 256)
-	for i := range distinct {
-		distinct[i] = strings.Repeat(string(rune(i)), 4096)[:4096]
+	dropped[16] = map[string]any{"name": "test:16", "enum": make([]int32, 1<<16)}
+	var unused []protocol.BlockEntry
+	for i := range 200 {
+		unused = append(unused, protocol.BlockEntry{Name: fmt.Sprintf("test:unused_%d", i), Properties: map[string]any{"properties": dropped}})
 	}
-	dropped[16] = map[string]any{"name": "test:16", "enum": distinct}
-	var held []protocol.BlockEntry
-	for i := range 160 {
-		held = append(held, protocol.BlockEntry{Name: fmt.Sprintf("test:held_%d", i), Properties: map[string]any{"properties": dropped}})
+	vanilla, err := NewNetworkBlockRegistry(nil)
+	if err != nil {
+		t.Fatal(err)
 	}
 	for name, test := range map[string]struct {
 		entries []protocol.BlockEntry
+		states  int
 		want    string
 	}{
-		"fits":        {many[:3], ""},
-		"held values": {held, "160 custom states take about 163 MB, over the limit of 160 MB"},
-		"many blocks": {single, "131072 custom states take about 179 MB, over the limit of 160 MB"},
-		"many states": {many, "786432 custom states take about 180 MB, over the limit of 160 MB"},
-		"long values": {[]protocol.BlockEntry{block("test:long", long...)}, "4096 custom states take about 1001 MB, over the limit of 160 MB"},
+		"fits":           {many[:3], 196608, ""},
+		"dropped values": {unused, 200, ""},
+		"many values":    {valued, 0, "200000 custom states take about 194 MB, over the limit of 160 MB"},
+		"many blocks":    {single, 0, "131072 custom states take about 179 MB, over the limit of 160 MB"},
+		"many states":    {many, 0, "786432 custom states take about 180 MB, over the limit of 160 MB"},
+		"long values":    {[]protocol.BlockEntry{block("test:long", long...)}, 0, "4096 custom states take about 1001 MB, over the limit of 160 MB"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			registry, err := NewNetworkBlockRegistry(test.entries)
@@ -483,9 +496,8 @@ func TestAddCustomBlocksLimitsMemory(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				last := map[string]any{"test:0": int32(15), "test:1": int32(15), "test:2": int32(15), "test:3": int32(15)}
-				if _, ok := registry.BlockByName("test:many_2", last); !ok {
-					t.Fatal("last state has no runtime ID")
+				if got := registry.BlockCount() - vanilla.BlockCount(); got != test.states {
+					t.Fatalf("states = %d, want %d", got, test.states)
 				}
 				return
 			}

@@ -80,7 +80,11 @@ func newCustomBlockStateSpace(name string, names []string, values [][]any) (cust
 		}
 		start += n
 		state := customBlockState{stateName, values[i], kept}
-		// The last of several states past them that share a name replaces the others.
+		if !kept {
+			// The registry must not hold the values that no permutation takes.
+			state.values = []any{values[i][0]}
+		}
+		// The last of several states past the low 16 bits that share a name replaces the others.
 		if j := slices.IndexFunc(space.states, func(s customBlockState) bool { return s.name == stateName && !s.kept }); j >= 0 {
 			space.states[j] = state
 			continue
@@ -156,7 +160,7 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 	}
 	var spaces []*customBlockStateSpace
 	seen := make(map[string]struct{}, len(entries))
-	states, memory := 0, int64(0)
+	states, memory := int64(0), int64(0)
 	lightBudget := maxCustomLightExpressionCost
 	for _, entry := range entries {
 		if namespace, _, _ := strings.Cut(entry.Name, ":"); namespace == "minecraft" {
@@ -175,7 +179,7 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 		if err != nil {
 			return fmt.Errorf("custom block %s: %w", entry.Name, err)
 		}
-		states += space.count()
+		states += int64(space.count())
 		memory += space.memory()
 		if memory > maxCustomBlockMemory {
 			// Only the totals are still of use, for the error.
