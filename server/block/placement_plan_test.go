@@ -188,6 +188,12 @@ func TestBlock_MatchesBuiltStateIgnoresOnlyAmbientState(t *testing.T) {
 		return unimplemented(name, map[string]any{"rail_direction": direction, "rail_data_bit": powered})
 	}
 	lamp, litLamp := unimplemented("redstone_lamp", nil), unimplemented("lit_redstone_lamp", nil)
+	shelf := func(direction string, powered bool, part int32) world.Block {
+		return unimplemented("oak_shelf", map[string]any{"minecraft:cardinal_direction": direction, "powered_bit": powered, "powered_shelf_type": part})
+	}
+	detector := func(signal int32) world.Block {
+		return unimplemented("daylight_detector", map[string]any{"redstone_signal": signal})
+	}
 	rod := func(facing int32, powered bool) world.Block {
 		return unimplemented("lightning_rod", map[string]any{"facing_direction": facing, "powered_bit": powered})
 	}
@@ -215,6 +221,9 @@ func TestBlock_MatchesBuiltStateIgnoresOnlyAmbientState(t *testing.T) {
 		{name: "unlit lamp", wanted: litLamp, actual: lamp, match: true},
 		{name: "lamp for a rail", wanted: rail("golden_rail", 0, false), actual: litLamp},
 		{name: "powered lightning rod", wanted: rod(1, false), actual: rod(1, true), match: true},
+		{name: "powered shelf", wanted: shelf("north", false, 0), actual: shelf("north", true, 2), match: true},
+		{name: "shelf direction", wanted: shelf("north", false, 0), actual: shelf("south", true, 2)},
+		{name: "daylight detector", wanted: detector(0), actual: detector(12), match: true},
 		{name: "lightning rod facing", wanted: rod(1, false), actual: rod(2, true)},
 		{name: "wood door", wanted: WoodDoor{}, actual: WoodDoor{Open: true}, match: true},
 		{name: "iron door", wanted: IronDoor{}, actual: IronDoor{Open: true}, match: true},

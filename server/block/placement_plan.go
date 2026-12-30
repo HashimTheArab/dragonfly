@@ -52,10 +52,9 @@ type PlacementPlanOptions struct {
 // material when the player at pose turns to face it. Placement is predicted with
 // that facing, so directional states match what the server receives. Every
 // primary write must match Expected and occupy known terrain, compared through
-// world.MatchesBuiltState against the terrain the click leaves: the click
-// chooses neither a block's derived state, such as a stair's corner, nor its
-// ambient state, such as a crop's growth. Writes may merge
-// into or update existing blocks, such as completing a double slab, when the
+// world.MatchesBuiltState: the click chooses neither a block's derived state,
+// such as a stair's corner, nor its ambient state, such as a crop's growth.
+// Writes may merge into or update existing blocks, such as completing a double slab, when the
 // block's own placement behaviour does so. Reach is checked from the eye to the
 // clicked block's centre and to each placed cell's centre, and actor obstruction
 // at each canonical PlaceBlock call, preserving the block's
@@ -507,7 +506,6 @@ type placementMatch struct {
 // changes validates all layers and matches every primary write against the
 // requested target and the caller's expected state.
 func (m placementMatch) changes(changes []PredictedBlockChange) bool {
-	after := &placementView{src: m.src, changes: changes, known: true}
 	matched := false
 	for _, change := range changes {
 		if change.Pos.OutOfBounds(m.src.Range()) || change.Block == nil {
@@ -526,7 +524,7 @@ func (m placementMatch) changes(changes []PredictedBlockChange) bool {
 			// Expected may cover neighbouring cells, but it cannot relax the
 			// requested target state. A wrong state fails here, before the
 			// registry check below encodes it.
-			if !world.MatchesBuiltState(m.registry, after, change.Pos, m.required, change.Block) {
+			if !world.MatchesBuiltState(m.registry, m.src, change.Pos, m.required, change.Block) {
 				return false
 			}
 			matched = true
@@ -541,12 +539,11 @@ func (m placementMatch) changes(changes []PredictedBlockChange) bool {
 			continue
 		}
 		wanted, found := m.expected(change.Pos)
-		if !found || wanted == nil || !world.MatchesBuiltState(m.registry, after, change.Pos, wanted, change.Block) {
+		if !found || wanted == nil || !world.MatchesBuiltState(m.registry, m.src, change.Pos, wanted, change.Block) {
 			return false
 		}
 	}
-	// A derived state read through unloaded terrain is not known to match.
-	return matched && after.known
+	return matched
 }
 
 // placementYawInvariant validates the requested writes at every quarter-turn.
