@@ -51,17 +51,23 @@ func (w *World) deriveChunkStates(pos ChunkPos, c *Column) {
 	}
 
 	src := loadedSource{w: w}
+	br := w.conf.Blocks
 	for _, f := range found {
 		derived := f.b.DeriveState(f.pos, src)
 		if derived == Block(f.b) {
 			continue
 		}
+		rid := br.BlockRuntimeID(derived)
+		if rid == br.AirRuntimeID() {
+			newTx(w).SetBlock(f.pos, br.Air(), &SetOpts{DisableBlockUpdates: true, DisableRedstoneUpdates: true})
+			continue
+		}
 		// Written straight into the chunk rather than through Tx.SetBlock, which would run the
 		// neighbour updates of a state that was only ever wrong in memory.
-		c.SetBlock(uint8(f.pos[0]), int16(f.pos[1]), uint8(f.pos[2]), 0, w.conf.Blocks.BlockRuntimeID(derived))
+		c.SetBlock(uint8(f.pos[0]), int16(f.pos[1]), uint8(f.pos[2]), 0, rid)
 		c.modified = true
 		// Saved ticks name the state the block was loaded with, so they follow it to its derived state.
-		w.scheduledUpdates.retarget(w.conf.Blocks, f.pos, Block(f.b), derived)
+		w.scheduledUpdates.retarget(br, f.pos, Block(f.b), derived)
 
 		// A chunk whose neighbours arrived after it was sent is upgraded while viewers already hold
 		// the state it was loaded with, so they are told about the block themselves.
