@@ -24,9 +24,10 @@ func (br *BasicBlockRegistry) sortForNetworkLocked() {
 	}
 	entries := make([]entry, len(br.blocks))
 	for i, b := range br.blocks {
-		name, properties := b.EncodeBlock()
+		name := BlockName(b)
 		index := -1
 		if a, ok := axes[name]; ok {
+			_, properties := b.EncodeBlock()
 			index = customBlockStateIndex(a, properties)
 		}
 		entries[i] = entry{block: b, name: name, hash: NetworkBlockHash(name), index: index}
