@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
 
@@ -492,5 +493,48 @@ func TestAddCustomBlocksLimitsMemory(t *testing.T) {
 				t.Fatalf("error = %v, want %s", err, test.want)
 			}
 		})
+	}
+}
+
+// TestAddCustomBlocksDroppedStatesSharingAName checks that the last of two properties past bit 16 holds the
+// value of the name they share.
+func TestAddCustomBlocksDroppedStatesSharingAName(t *testing.T) {
+	properties := make([]any, 18)
+	for i := range properties {
+		properties[i] = map[string]any{"name": fmt.Sprintf("test:%d", min(i, 16)), "enum": []any{int32(i)}}
+	}
+	registry, err := NewNetworkBlockRegistry([]protocol.BlockEntry{{Name: "test:block", Properties: map[string]any{"properties": properties}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rid, _ := registry.StateToRuntimeID("test:block", nil)
+	if _, got, _ := registry.RuntimeIDToState(rid); got["test:16"] != int32(17) {
+		t.Fatalf("test:16 = %v, want 17", got["test:16"])
+	}
+}
+
+// TestAddCustomBlocksStatesKeepOrientation checks that a state without an implementation reports the
+// direction its properties give.
+func TestAddCustomBlocksStatesKeepOrientation(t *testing.T) {
+	registry, err := NewNetworkBlockRegistry([]protocol.BlockEntry{{Name: "test:block", Properties: map[string]any{"properties": []any{
+		map[string]any{"name": "minecraft:cardinal_direction", "enum": []any{"south", "west"}},
+		map[string]any{"name": "pillar_axis", "enum": []any{"y", "x"}},
+	}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, ok := registry.BlockByName("test:block", map[string]any{"minecraft:cardinal_direction": "west", "pillar_axis": "x"})
+	if !ok {
+		t.Fatal("state is not registered")
+	}
+	oriented := b.(interface {
+		Facing() (cube.Face, bool)
+		PillarAxis() (cube.Axis, bool)
+	})
+	if face, ok := oriented.Facing(); !ok || face != cube.FaceWest {
+		t.Errorf("Facing() = %v, %t, want west", face, ok)
+	}
+	if axis, ok := oriented.PillarAxis(); !ok || axis != cube.X {
+		t.Errorf("PillarAxis() = %v, %t, want x", axis, ok)
 	}
 }

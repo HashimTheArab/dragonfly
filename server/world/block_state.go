@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unsafe"
 
+	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/sandertv/gophertunnel/minecraft/nbt"
 )
 
@@ -114,6 +115,18 @@ func (b unknownBlock) EncodeBlock() (string, map[string]any) {
 		return b.Name, b.space.properties(b.permutation)
 	}
 	return b.Name, b.Properties
+}
+
+// PillarAxis ...
+func (b unknownBlock) PillarAxis() (cube.Axis, bool) {
+	_, properties := b.EncodeBlock()
+	return BlockState{Name: b.Name, Properties: properties}.PillarAxis()
+}
+
+// Facing ...
+func (b unknownBlock) Facing() (cube.Face, bool) {
+	_, properties := b.EncodeBlock()
+	return BlockState{Name: b.Name, Properties: properties}.Facing()
 }
 
 // Model ...

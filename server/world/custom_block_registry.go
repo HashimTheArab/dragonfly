@@ -78,6 +78,10 @@ func newCustomBlockStateSpace(name string, names []string, values [][]any) (cust
 		if start < 16 && !kept {
 			space.spare = 16 - start
 		}
+		// The last of several states past them that share a name holds the value.
+		if j := slices.IndexFunc(space.states, func(s customBlockState) bool { return s.name == stateName && !s.kept }); j >= 0 {
+			space.states[j].values = values[i]
+		}
 		space.states = append(space.states, customBlockState{stateName, values[i], kept})
 		start += n
 	}
@@ -148,7 +152,7 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 	if !ok {
 		return fmt.Errorf("unsupported block registry type %T", registry)
 	}
-	spaces := make([]customBlockStateSpace, 0, len(entries))
+	var spaces []*customBlockStateSpace
 	seen := make(map[string]struct{}, len(entries))
 	states, memory := 0, int64(0)
 	lightBudget := maxCustomLightExpressionCost
@@ -178,7 +182,7 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 		space.known = basicRegistry.hasBlock(entry.Name)
 		space.emission = readCustomBlockLight(entry.Properties, "minecraft:light_emission", "emission", 0, space.count(), &lightBudget)
 		space.dampening = readCustomBlockLight(entry.Properties, "minecraft:light_dampening", "lightLevel", 15, space.count(), &lightBudget)
-		spaces = append(spaces, space)
+		spaces = append(spaces, &space)
 	}
 
 	if memory > maxCustomBlockMemory {
@@ -186,8 +190,7 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 	}
 
 	scratch := make([]byte, 0, 0xff)
-	for i := range spaces {
-		space := &spaces[i]
+	for _, space := range spaces {
 		for permutation := range space.count() {
 			properties := space.properties(uint16(permutation))
 			minEmission, maxEmission := space.emission.bounds(properties)
