@@ -86,13 +86,14 @@ func newCustomBlockStateSpace(name string, names []string, values [][]any) (cust
 
 // memory returns about how many bytes the block and its permutations take in a registry.
 func (s customBlockStateSpace) memory() int64 {
-	size, shared := int64(customBlockStateMemory), int64(customBlockMemory)
+	size, shared := int64(customBlockStateMemory), int64(customBlockMemory+len(s.name))
 	for _, state := range s.states {
-		shared += customBlockPropertyMemory + 16*int64(len(state.values))
+		shared += int64(customBlockPropertyMemory + len(state.name) + 16*len(state.values))
 		largest := 4
 		for _, value := range state.values {
 			if v, ok := value.(string); ok {
 				largest = max(largest, len(v))
+				shared += int64(16 + len(v))
 			}
 		}
 		// hashProperties joins the values into one string, whose buffer may be twice as long.
@@ -194,6 +195,8 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 			light := stateLight{emission: maxEmission, dampening: maxDampening, minimumDampening: minDampening, known: true, uncertain: minEmission != maxEmission}
 			scratch = basicRegistry.addCustomBlockState(space, uint16(permutation), properties, light, scratch)
 		}
+		// The states keep space, but hold their own light.
+		space.emission, space.dampening = customBlockLight{}, customBlockLight{}
 	}
 	return nil
 }
