@@ -75,7 +75,7 @@ func MatchesBuiltState(registry BlockRegistry, _ BlockSource, pos cube.Pos, want
 		}
 	}
 	if isDeriver {
-		empty := emptySource{air: registry.Air()}
+		empty := emptySourceOf(registry)
 		wanted = wanted.(StateDeriver).DeriveState(pos, empty)
 		if deriver, ok := actual.(StateDeriver); ok {
 			actual = deriver.DeriveState(pos, empty)
@@ -96,6 +96,23 @@ func MatchesBuiltState(registry BlockRegistry, _ BlockSource, pos cube.Pos, want
 	actualID, actualKnown := registry.StateToRuntimeID(actualName, actualProperties)
 	return wantedKnown && actualKnown && wantedID == actualID
 }
+
+// emptySourceOf returns a BlockSource with nothing but the air of registry. A
+// BasicBlockRegistry serves as one itself, as comparing blocks is too frequent
+// to allocate one each time.
+func emptySourceOf(registry BlockRegistry) BlockSource {
+	if basic, ok := registry.(*BasicBlockRegistry); ok {
+		return (*emptyRegistrySource)(basic)
+	}
+	return emptySource{air: registry.Air()}
+}
+
+// emptyRegistrySource is a BasicBlockRegistry as a BlockSource with nothing but
+// its air.
+type emptyRegistrySource BasicBlockRegistry
+
+// Block returns air.
+func (s *emptyRegistrySource) Block(cube.Pos) Block { return (*BasicBlockRegistry)(s).Air() }
 
 // emptySource is a BlockSource with nothing but air.
 type emptySource struct{ air Block }
