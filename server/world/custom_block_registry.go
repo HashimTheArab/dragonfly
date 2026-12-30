@@ -37,9 +37,13 @@ var traitLookup = map[string][]any{
 // The client has no such cap; it only warns past 65536 permutations.
 const maxCustomBlockMemory = 160 << 20
 
-// customBlockStateMemory is about what a registry keeps for one custom state besides the values of its
-// properties. hashProperties joins those into one string, whose buffer may be twice as long.
-const customBlockStateMemory = 208
+// customBlockMemory, customBlockPropertyMemory and customBlockStateMemory are about what a registry keeps for
+// one custom block, for one of its properties and for one of its states.
+const (
+	customBlockMemory         = 512
+	customBlockPropertyMemory = 144
+	customBlockStateMemory    = 208
+)
 
 // customBlockStateSpace is a custom block's states laid out in permutation bits as the client lays
 // them out: each state takes the bits of its largest value index, the first added the lowest. The
@@ -80,19 +84,21 @@ func newCustomBlockStateSpace(name string, names []string, values [][]any) (cust
 	return space, nil
 }
 
-// memory returns about how many bytes the block's permutations take in a registry.
+// memory returns about how many bytes the block and its permutations take in a registry.
 func (s customBlockStateSpace) memory() int64 {
-	size := int64(customBlockStateMemory)
+	size, shared := int64(customBlockStateMemory), int64(customBlockMemory)
 	for _, state := range s.states {
+		shared += customBlockPropertyMemory + 16*int64(len(state.values))
 		largest := 4
 		for _, value := range state.values {
 			if v, ok := value.(string); ok {
 				largest = max(largest, len(v))
 			}
 		}
+		// hashProperties joins the values into one string, whose buffer may be twice as long.
 		size += 2 * int64(largest)
 	}
-	return int64(s.count()) * size
+	return shared + int64(s.count())*size
 }
 
 // count returns how many permutations the client gives the block.
@@ -299,13 +305,13 @@ func customBlockPropertySpace(entry protocol.BlockEntry) ([]string, [][]any, err
 	return append(traitNames, propertyNames...), append(traitValues, propertyValues...), nil
 }
 
-// customBlockEnumValues coerces a property enum to []any. NBT decoders produce typed
+// customBlockEnumValues copies a property enum to a []any, which the registry keeps. NBT decoders produce typed
 // slices for homogeneous lists (Geyser encodes boolean enums as []uint8), so scalar
 // slice types are widened element-wise; the element values keep their original type.
 func customBlockEnumValues(value any) ([]any, bool) {
 	switch value := value.(type) {
 	case []any:
-		return value, true
+		return slices.Clone(value), true
 	case []uint8:
 		return anySlice(value), true
 	case []int32:

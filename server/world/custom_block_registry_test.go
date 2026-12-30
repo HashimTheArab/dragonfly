@@ -386,10 +386,6 @@ func TestAddCustomBlocks_AdvertisedLightEmission(t *testing.T) {
 // TestAddCustomBlocksStatesFollowPermutationOrder checks that a state's properties, which are read from
 // its permutation, are the ones its runtime ID and network hash were given.
 func TestAddCustomBlocksStatesFollowPermutationOrder(t *testing.T) {
-	entry := protocol.BlockEntry{Name: "test:block", Properties: map[string]any{"properties": []any{
-		map[string]any{"name": "test:a", "enum": []any{"x", "y", "z"}},
-		map[string]any{"name": "test:b", "enum": []any{uint8(0), uint8(1)}},
-	}}}
 	want := []map[string]any{
 		{"test:a": "x", "test:b": uint8(0)}, {"test:a": "y", "test:b": uint8(0)}, {"test:a": "z", "test:b": uint8(0)},
 		{"test:a": "x", "test:b": uint8(1)}, {"test:a": "y", "test:b": uint8(1)}, {"test:a": "z", "test:b": uint8(1)},
@@ -398,10 +394,16 @@ func TestAddCustomBlocksStatesFollowPermutationOrder(t *testing.T) {
 		"network": NewNetworkBlockRegistry, "custom": NewCustomBlockRegistry,
 	} {
 		t.Run(name, func(t *testing.T) {
-			registry, err := build([]protocol.BlockEntry{entry})
+			values := []any{"x", "y", "z"}
+			registry, err := build([]protocol.BlockEntry{{Name: "test:block", Properties: map[string]any{"properties": []any{
+				map[string]any{"name": "test:a", "enum": values},
+				map[string]any{"name": "test:b", "enum": []any{uint8(0), uint8(1)}},
+			}}}})
 			if err != nil {
 				t.Fatal(err)
 			}
+			// The registry must not follow later changes to the definition it was built from.
+			clear(values)
 			first, ok := registry.StateToRuntimeID("test:block", want[0])
 			if !ok {
 				t.Fatal("first state has no runtime ID")
@@ -446,15 +448,32 @@ func TestAddCustomBlocksLimitsMemory(t *testing.T) {
 	for i := range 12 {
 		many = append(many, block(fmt.Sprintf("test:many_%d", i), small...))
 	}
+	var single []protocol.BlockEntry
+	for i := range 1 << 17 {
+		single = append(single, block(fmt.Sprintf("test:single_%d", i), int32(0)))
+	}
 	for name, test := range map[string]struct {
 		entries []protocol.BlockEntry
 		want    string
 	}{
+		"fits":        {many[:3], ""},
+		"many blocks": {single, "131072 custom states take about 174 MB, over the limit of 160 MB"},
 		"many states": {many, "786432 custom states take about 180 MB, over the limit of 160 MB"},
 		"long values": {[]protocol.BlockEntry{block("test:long", long...)}, "4096 custom states take about 1000 MB, over the limit of 160 MB"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := NewNetworkBlockRegistry(test.entries); err == nil || err.Error() != test.want {
+			registry, err := NewNetworkBlockRegistry(test.entries)
+			if test.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				last := map[string]any{"test:0": int32(15), "test:1": int32(15), "test:2": int32(15), "test:3": int32(15)}
+				if _, ok := registry.BlockByName("test:many_2", last); !ok {
+					t.Fatal("last state has no runtime ID")
+				}
+				return
+			}
+			if err == nil || err.Error() != test.want {
 				t.Fatalf("error = %v, want %s", err, test.want)
 			}
 		})
