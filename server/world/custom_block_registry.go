@@ -52,9 +52,8 @@ type customBlockStateSpace struct {
 	name   string
 	states []customBlockState
 	// spare is the bits below 16 that no state keeps; each value of them repeats every state.
-	spare               uint32
-	known               bool // the registry already held the block, so only its missing states are added
-	emission, dampening customBlockLight
+	spare uint32
+	known bool // the registry already held the block, so only its missing states are added
 }
 
 type customBlockState struct {
@@ -158,7 +157,12 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 	if !ok {
 		return fmt.Errorf("unsupported block registry type %T", registry)
 	}
-	var spaces []*customBlockStateSpace
+	// The states keep their space, but only need the light rules while they are added.
+	type customBlock struct {
+		space               *customBlockStateSpace
+		emission, dampening customBlockLight
+	}
+	var blocks []customBlock
 	seen := make(map[string]struct{}, len(entries))
 	states, memory := int64(0), int64(0)
 	lightBudget := maxCustomLightExpressionCost
@@ -186,9 +190,9 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 			continue
 		}
 		space.known = basicRegistry.hasBlock(entry.Name)
-		space.emission = readCustomBlockLight(entry.Properties, "minecraft:light_emission", "emission", 0, space.count(), &lightBudget)
-		space.dampening = readCustomBlockLight(entry.Properties, "minecraft:light_dampening", "lightLevel", 15, space.count(), &lightBudget)
-		spaces = append(spaces, &space)
+		emission := readCustomBlockLight(entry.Properties, "minecraft:light_emission", "emission", 0, space.count(), &lightBudget)
+		dampening := readCustomBlockLight(entry.Properties, "minecraft:light_dampening", "lightLevel", 15, space.count(), &lightBudget)
+		blocks = append(blocks, customBlock{&space, emission, dampening})
 	}
 
 	if memory > maxCustomBlockMemory {
@@ -196,16 +200,15 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 	}
 
 	scratch := make([]byte, 0, 0xff)
-	for _, space := range spaces {
+	for _, block := range blocks {
+		space := block.space
 		for permutation := range space.count() {
 			properties := space.properties(uint16(permutation))
-			minEmission, maxEmission := space.emission.bounds(properties)
-			minDampening, maxDampening := space.dampening.bounds(properties)
+			minEmission, maxEmission := block.emission.bounds(properties)
+			minDampening, maxDampening := block.dampening.bounds(properties)
 			light := stateLight{emission: maxEmission, dampening: maxDampening, minimumDampening: minDampening, known: true, uncertain: minEmission != maxEmission}
 			scratch = basicRegistry.addCustomBlockState(space, uint16(permutation), properties, light, scratch)
 		}
-		// The states keep space, but hold their own light.
-		space.emission, space.dampening = customBlockLight{}, customBlockLight{}
 	}
 	return nil
 }
