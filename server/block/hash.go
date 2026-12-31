@@ -239,6 +239,7 @@ const (
 	hashTripwireHook
 	hashTuff
 	hashTuffBricks
+	hashVault
 	hashVines
 	hashWall
 	hashWater
@@ -1206,6 +1207,10 @@ func (t Tuff) Hash() (uint64, uint64) {
 
 func (t TuffBricks) Hash() (uint64, uint64) {
 	return hashTuffBricks, uint64(boolByte(t.Chiseled))
+}
+
+func (v Vault) Hash() (uint64, uint64) {
+	return hashVault, uint64(v.Facing) | uint64(boolByte(v.Ominous))<<2 | uint64(v.State.Uint8())<<3
 }
 
 func (v Vines) Hash() (uint64, uint64) {
