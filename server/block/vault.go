@@ -48,6 +48,20 @@ func (v Vault) EncodeBlock() (string, map[string]any) {
 	}
 }
 
+// LightEmissionLevel returns the vanilla light emitted by this vault state.
+func (v Vault) LightEmissionLevel() uint8 {
+	name, props := v.EncodeBlock()
+	emission, _ := world.VanillaBlockLight(name, props)
+	return emission
+}
+
+// LightDiffusionLevel returns the vanilla light filtering of this vault state.
+func (v Vault) LightDiffusionLevel() uint8 {
+	name, props := v.EncodeBlock()
+	_, dampening := world.VanillaBlockLight(name, props)
+	return dampening
+}
+
 // BlockActorID returns the vault's Bedrock block actor identifier.
 func (Vault) BlockActorID() string { return "Vault" }
 

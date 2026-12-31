@@ -25,6 +25,13 @@ func newUnknownBlock(s BlockState) unknownBlock {
 	return b
 }
 
+// VanillaBlockLight returns the light a Bedrock block state emits and how much
+// it filters. A state missing from the vanilla data uses its block defaults.
+func VanillaBlockLight(name string, properties map[string]any) (emission, dampening uint8) {
+	b := newUnknownBlock(BlockState{Name: name, Properties: properties})
+	return b.LightEmissionLevel(), b.LightDiffusionLevel()
+}
+
 // stateLight is the light one state gives off and filters.
 type stateLight struct {
 	emission, dampening, minimumDampening uint8
