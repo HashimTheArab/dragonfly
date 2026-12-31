@@ -48,3 +48,17 @@ func TestNearestRuinedPortal_Bedrock12670(t *testing.T) {
 		}
 	}
 }
+
+func TestNearestRuinedPortal_NegativeRegionTie(t *testing.T) {
+	// Both (-2984, 88) and (-2424, 152) are the same distance away.
+	x, z, ok := NearestRuinedPortal(1234567890123456789, world.Overworld, -2704, 120)
+	if !ok || x != -2984 || z != 88 {
+		t.Fatalf("got (%d, %d, %t), want (-2984, 88)", x, z, ok)
+	}
+}
+
+func TestIsSlimeChunk_SignedCoordinates(t *testing.T) {
+	if !IsSlimeChunk(world.ChunkPos{-1, 0}) || IsSlimeChunk(world.ChunkPos{1, 0}) {
+		t.Fatal("(-1, 0) qualifies as a slime chunk and (1, 0) does not")
+	}
+}
