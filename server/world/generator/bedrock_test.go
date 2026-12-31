@@ -12,7 +12,7 @@ func TestNearestRuinedPortal_Bedrock12670(t *testing.T) {
 	tests := []struct {
 		seed      int64
 		dimension world.Dimension
-		x, z      int
+		x, z      float64
 		wantX     int
 		wantZ     int
 	}{
@@ -43,11 +43,13 @@ func TestNearestRuinedPortal_Bedrock12670(t *testing.T) {
 		{0, world.Overworld, 29_999_998, 0, 30_000_104, 248},
 		{0, world.Overworld, 30_000_104, 248, 30_000_104, 248},
 		{0, world.Nether, 0, 29_999_998, 232, 30_000_120},
+		{1234567890123456789, world.Overworld, -149.25, -50.25, 184, 232},
+		{1234567890123456789, world.Overworld, 100.875, -91.125, 184, 232},
 	}
 	for _, tc := range tests {
 		x, z, ok := NearestRuinedPortal(tc.seed, tc.dimension, tc.x, tc.z)
 		if !ok || x != tc.wantX || z != tc.wantZ {
-			t.Errorf("seed %d, dimension %T, origin (%d, %d): got (%d, %d, %t), want (%d, %d)", tc.seed, tc.dimension, tc.x, tc.z, x, z, ok, tc.wantX, tc.wantZ)
+			t.Errorf("seed %d, dimension %T, origin (%g, %g): got (%d, %d, %t), want (%d, %d)", tc.seed, tc.dimension, tc.x, tc.z, x, z, ok, tc.wantX, tc.wantZ)
 		}
 	}
 }

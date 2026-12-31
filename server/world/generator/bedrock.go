@@ -8,11 +8,12 @@ import (
 
 // NearestRuinedPortal returns the X and Z of the nearest ruined portal start within 1024
 // blocks of x and z horizontally. The placement rule was verified against Bedrock Dedicated
-// Server 1.26.70.3 and applies to vanilla generation in the Overworld and Nether. X and Z use
-// the signed 32-bit Bedrock block coordinate range. The result identifies the start chunk centre.
-func NearestRuinedPortal(seed int64, dimension world.Dimension, x, z int) (portalX, portalZ int, found bool) {
+// Server 1.26.70.3 and applies to vanilla generation in the Overworld and Nether. The origin
+// may be fractional and must lie within the signed 32-bit Bedrock block coordinate range. The
+// result identifies the start chunk centre.
+func NearestRuinedPortal(seed int64, dimension world.Dimension, x, z float64) (portalX, portalZ int, found bool) {
 	const maxDistance = 1024
-	if x < math.MinInt32 || x > math.MaxInt32 || z < math.MinInt32 || z > math.MaxInt32 {
+	if !(x >= math.MinInt32 && x < math.MaxInt32+1 && z >= math.MinInt32 && z < math.MaxInt32+1) {
 		return 0, 0, false
 	}
 	var spacing, spread int64
@@ -25,8 +26,8 @@ func NearestRuinedPortal(seed int64, dimension world.Dimension, x, z int) (porta
 		return 0, 0, false
 	}
 	period := spacing * 16
-	regionX, regionZ := floorDiv(int64(x), period), floorDiv(int64(z), period)
-	best := int64(maxDistance * maxDistance)
+	regionX, regionZ := floorDiv(int64(math.Floor(x)), period), floorDiv(int64(math.Floor(z)), period)
+	best := float64(maxDistance * maxDistance)
 	for ring := int64(0); ring <= (maxDistance+period-1)/period; ring++ {
 		for rx := regionX - ring; rx <= regionX+ring; rx++ {
 			for rz := regionZ - ring; rz <= regionZ+ring; rz++ {
@@ -37,7 +38,7 @@ func NearestRuinedPortal(seed int64, dimension world.Dimension, x, z int) (porta
 				if xr < math.MinInt32 || xr > math.MaxInt32 || zr < math.MinInt32 || zr > math.MaxInt32 {
 					continue
 				}
-				dx, dz := xr-int64(x), zr-int64(z)
+				dx, dz := float64(xr)-x, float64(zr)-z
 				distance := dx*dx + dz*dz
 				if distance <= best && (!found || distance < best) {
 					portalX, portalZ, best, found = int(xr), int(zr), distance, true
