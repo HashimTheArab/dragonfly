@@ -40,6 +40,9 @@ func TestNearestRuinedPortal_Bedrock12670(t *testing.T) {
 		{4294967297, world.Nether, -641, 640, -712, 472},
 		{4294967297, world.Nether, 639, -640, 568, -744},
 		{4294967297, world.Nether, 638, 638, 552, 856},
+		{0, world.Overworld, 29_999_998, 0, 30_000_104, 248},
+		{0, world.Overworld, 30_000_104, 248, 30_000_104, 248},
+		{0, world.Nether, 0, 29_999_998, 232, 30_000_120},
 	}
 	for _, tc := range tests {
 		x, z, ok := NearestRuinedPortal(tc.seed, tc.dimension, tc.x, tc.z)

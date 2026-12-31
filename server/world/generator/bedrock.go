@@ -1,20 +1,21 @@
 package generator
 
-import "github.com/df-mc/dragonfly/server/world"
+import (
+	"math"
+
+	"github.com/df-mc/dragonfly/server/world"
+)
 
 // NearestRuinedPortal returns the X and Z of the nearest ruined portal start within 1024
-// blocks of x and z. The placement rule was verified against Bedrock Dedicated Server 1.26.70.3.
-// It applies to vanilla generation in the Overworld and Nether, including negative coordinates.
-// The coordinates identify the start chunk centre, not a block of the portal or its height.
+// blocks of x and z horizontally. The placement rule was verified against Bedrock Dedicated
+// Server 1.26.70.3 and applies to vanilla generation in the Overworld and Nether. X and Z use
+// the signed 32-bit Bedrock block coordinate range. The result identifies the start chunk centre.
 func NearestRuinedPortal(seed int64, dimension world.Dimension, x, z int) (portalX, portalZ int, found bool) {
-	const (
-		border      = 30_000_000
-		maxDistance = 1024
-	)
-	if x < -border || x > border || z < -border || z > border {
+	const maxDistance = 1024
+	if x < math.MinInt32 || x > math.MaxInt32 || z < math.MinInt32 || z > math.MaxInt32 {
 		return 0, 0, false
 	}
-	var spacing, spread int
+	var spacing, spread int64
 	switch dimension {
 	case world.Overworld:
 		spacing, spread = 40, 25
@@ -24,22 +25,22 @@ func NearestRuinedPortal(seed int64, dimension world.Dimension, x, z int) (porta
 		return 0, 0, false
 	}
 	period := spacing * 16
-	regionX, regionZ := floorDiv(x, period), floorDiv(z, period)
+	regionX, regionZ := floorDiv(int64(x), period), floorDiv(int64(z), period)
 	best := int64(maxDistance * maxDistance)
-	for ring := 0; ring <= (maxDistance+period-1)/period; ring++ {
+	for ring := int64(0); ring <= (maxDistance+period-1)/period; ring++ {
 		for rx := regionX - ring; rx <= regionX+ring; rx++ {
 			for rz := regionZ - ring; rz <= regionZ+ring; rz++ {
 				if rx != regionX-ring && rx != regionX+ring && rz != regionZ-ring && rz != regionZ+ring {
 					continue
 				}
 				xr, zr := ruinedPortalStart(uint32(seed), rx, rz, spacing, spread)
-				if xr < -border || xr > border || zr < -border || zr > border {
+				if xr < math.MinInt32 || xr > math.MaxInt32 || zr < math.MinInt32 || zr > math.MaxInt32 {
 					continue
 				}
-				dx, dz := int64(xr-x), int64(zr-z)
+				dx, dz := xr-int64(x), zr-int64(z)
 				distance := dx*dx + dz*dz
 				if distance <= best && (!found || distance < best) {
-					portalX, portalZ, best, found = xr, zr, distance, true
+					portalX, portalZ, best, found = int(xr), int(zr), distance, true
 				}
 			}
 		}
@@ -47,19 +48,19 @@ func NearestRuinedPortal(seed int64, dimension world.Dimension, x, z int) (porta
 	return
 }
 
-func ruinedPortalStart(seed uint32, regionX, regionZ, spacing, spread int) (x, z int) {
+func ruinedPortalStart(seed uint32, regionX, regionZ, spacing, spread int64) (x, z int64) {
 	const (
 		xMultiplier = 341873128712
 		zMultiplier = 132897987541
 		salt        = 40552231
 	)
-	regionSeed := seed + uint32(int64(regionX)*xMultiplier+int64(regionZ)*zMultiplier+salt)
+	regionSeed := seed + uint32(regionX*xMultiplier+regionZ*zMultiplier+salt)
 	first, second := firstMT19937(regionSeed)
-	return 16*(regionX*spacing+int(first%uint32(spread))) + 8,
-		16*(regionZ*spacing+int(second%uint32(spread))) + 8
+	return 16*(regionX*spacing+int64(first%uint32(spread))) + 8,
+		16*(regionZ*spacing+int64(second%uint32(spread))) + 8
 }
 
-func floorDiv(n, d int) int {
+func floorDiv(n, d int64) int64 {
 	if n < 0 {
 		return (n+1)/d - 1
 	}
