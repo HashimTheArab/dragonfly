@@ -95,7 +95,8 @@ func newCustomBlockStateSpace(name string, names []string, values [][]any) (cust
 
 // memory returns about how many bytes the block and its permutations take in a registry.
 func (s customBlockStateSpace) memory() int64 {
-	size, shared := int64(customBlockStateMemory), int64(customBlockMemory+len(s.name))
+	var hashSize int64
+	shared := int64(customBlockMemory + len(s.name))
 	for _, state := range s.states {
 		shared += int64(customBlockPropertyMemory + len(state.name) + 16*len(state.values))
 		largest := 4
@@ -106,9 +107,12 @@ func (s customBlockStateSpace) memory() int64 {
 			}
 		}
 		// hashProperties joins the values into one string, whose buffer may be twice as long.
-		size += 2 * int64(largest)
+		hashSize += 2 * int64(largest)
 	}
-	return shared + int64(s.count())*size
+	count := int64(s.count())
+	// Spare bits add runtime IDs, but their repeated properties share a lookup key.
+	lookupKeys := count >> s.spare
+	return shared + count*customBlockStateMemory + lookupKeys*hashSize
 }
 
 // ownPaletteData copies the data retained by the registry. Copy strings as well as enum slots,

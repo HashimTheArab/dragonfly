@@ -515,6 +515,19 @@ func TestAddCustomBlocksLimitsMemory(t *testing.T) {
 	for i := range 200 {
 		unused = append(unused, protocol.BlockEntry{Name: fmt.Sprintf("test:unused_%d", i), Properties: map[string]any{"properties": dropped}})
 	}
+	// Three 4-bit properties and one 1-bit property leave three spare bits before
+	// the dropped string property. Each lookup key serves eight runtime IDs.
+	repeatedProperties, repeatedValues := make([]any, 5), make([]string, 16)
+	repeatedValues[0] = strings.Repeat("v", 400)
+	for i, values := range []any{small, small, small, small[:1], repeatedValues} {
+		repeatedProperties[i] = map[string]any{"name": fmt.Sprintf("test:%d", i), "enum": values}
+	}
+	var repeated []protocol.BlockEntry
+	for i := range 24 {
+		repeated = append(repeated, protocol.BlockEntry{
+			Name: fmt.Sprintf("test:repeated_%d", i), Properties: map[string]any{"properties": repeatedProperties},
+		})
+	}
 	vanilla, err := NewNetworkBlockRegistry(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -524,12 +537,14 @@ func TestAddCustomBlocksLimitsMemory(t *testing.T) {
 		states  int
 		want    string
 	}{
-		"fits":           {many[:3], 196608, ""},
-		"dropped values": {unused, 200, ""},
-		"many values":    {valued, 0, "200000 custom states take about 194 MB, over the limit of 160 MB"},
-		"many blocks":    {single, 0, "131072 custom states take about 179 MB, over the limit of 160 MB"},
-		"many states":    {many, 0, "786432 custom states take about 180 MB, over the limit of 160 MB"},
-		"long values":    {[]protocol.BlockEntry{block("test:long", long...)}, 0, "4096 custom states take about 1001 MB, over the limit of 160 MB"},
+		"fits":                  {many[:3], 196608, ""},
+		"repeated IDs":          {repeated[:6], 196608, ""},
+		"too many repeated IDs": {repeated, 0, "786432 custom states take about 234 MB, over the limit of 160 MB"},
+		"dropped values":        {unused, 200, ""},
+		"many values":           {valued, 0, "200000 custom states take about 194 MB, over the limit of 160 MB"},
+		"many blocks":           {single, 0, "131072 custom states take about 179 MB, over the limit of 160 MB"},
+		"many states":           {many, 0, "786432 custom states take about 180 MB, over the limit of 160 MB"},
+		"long values":           {[]protocol.BlockEntry{block("test:long", long...)}, 0, "4096 custom states take about 1001 MB, over the limit of 160 MB"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			registry, err := NewNetworkBlockRegistry(test.entries)
