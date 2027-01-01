@@ -17,6 +17,18 @@ func TestDecodeNBT_IgnoresInvalidValues(t *testing.T) {
 		want any
 	}{
 		{
+			name: "missing skull type keeps the item variant",
+			got:  func() any { return block.Skull{Type: block.CreeperHead()}.DecodeNBT(nil).(block.Skull).Type },
+			want: block.CreeperHead(),
+		},
+		{
+			name: "explicit legacy skeleton skull overrides the item variant",
+			got: func() any {
+				return block.Skull{Type: block.CreeperHead()}.DecodeNBT(map[string]any{"SkullType": uint8(0)}).(block.Skull).Type
+			},
+			want: block.SkeletonSkull(),
+		},
+		{
 			name: "bed colour",
 			got:  func() any { return block.Bed{}.DecodeNBT(map[string]any{"color": uint8(3)}) },
 			want: block.Bed{Colour: item.ColourLightBlue()},

@@ -88,10 +88,10 @@ func (s Skull) EncodeItem() (name string, meta int16) {
 
 // DecodeNBT ...
 func (s Skull) DecodeNBT(data map[string]interface{}) interface{} {
-	if t := skull(nbtconv.Uint8(data, "SkullType")); t != 255 {
+	if t, ok := data["SkullType"].(uint8); ok && int(t) < len(SkullTypes()) {
 		// Used to upgrade pre-1.21.40 skulls after their flattening. Any skull placed since will set
 		// SkullType to 255.
-		s.Type = SkullType{t}
+		s.Type = SkullType{skull(t)}
 	}
 	s.Attach.o = cube.OrientationFromYaw(float64(nbtconv.Float32(data, "Rotation")))
 	return s
