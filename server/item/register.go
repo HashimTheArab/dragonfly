@@ -126,6 +126,8 @@ func init() {
 	world.RegisterItem(Stick{})
 	world.RegisterItem(Sugar{})
 	world.RegisterItem(Totem{})
+	world.RegisterItem(TrialKey{})
+	world.RegisterItem(TrialKey{Ominous: true})
 	world.RegisterItem(TropicalFish{})
 	world.RegisterItem(TurtleShell{})
 	world.RegisterItem(WarpedFungusOnAStick{})

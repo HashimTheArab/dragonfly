@@ -280,6 +280,7 @@ func init() {
 	registerAll(allSugarCane())
 	registerAll(allSweetBerryBushes())
 	registerAll(allTorches())
+	registerAll(allVaults())
 	registerAll(allTripwireHooks())
 	registerAll(allTrapdoors())
 	registerAll(allVines())
