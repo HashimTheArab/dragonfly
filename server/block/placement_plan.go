@@ -52,10 +52,9 @@ type PlacementPlanOptions struct {
 // material when the player at pose turns to face it. Placement is predicted with
 // that facing, so directional states match what the server receives. Every
 // primary write must match Expected and occupy known terrain, compared through
-// world.MatchesBuiltState against the terrain the click leaves: the click
-// chooses neither a block's derived state, such as a stair's corner, nor its
-// ambient state, such as a crop's growth. Writes may merge
-// into or update existing blocks, such as completing a double slab, when the
+// world.MatchesBuiltState: the click chooses neither a block's derived state,
+// such as a stair's corner, nor its ambient state, such as a crop's growth.
+// Writes may merge into or update existing blocks, such as completing a double slab, when the
 // block's own placement behaviour does so. Reach is checked from the eye to the
 // clicked block's centre and to each placed cell's centre, and actor obstruction
 // at each canonical PlaceBlock call, preserving the block's
@@ -177,10 +176,10 @@ func planSupportClick(src PlacementSource, registry world.BlockRegistry, pose Pl
 	eye := pose.Position.Add(mgl64.Vec3{0, pose.EyeHeight, 0})
 	clicked := func(face cube.Face) cube.Pos { return target.Side(face.Opposite()) }
 	var memo clickMemo
-	if plan, ok := planClick(src, registry, pose, target, required, use, faces, opts, clicked, supportAim(src, eye, opts.Reach, false), false, &memo); ok || !opts.FreeAim || !memo.freeAimMayDiffer(src, faces, clicked, eye, opts.Reach) {
+	if plan, ok := planClick(src, registry, pose, target, required, use, faces, opts, clicked, supportAim(src, pose, eye, opts.Reach, false), false, &memo); ok || !opts.FreeAim || !memo.freeAimMayDiffer(src, pose, faces, clicked, eye, opts.Reach) {
 		return plan, ok
 	}
-	return planClick(src, registry, pose, target, required, use, faces, opts, clicked, supportAim(src, eye, opts.Reach, true), true, &memo)
+	return planClick(src, registry, pose, target, required, use, faces, opts, clicked, supportAim(src, pose, eye, opts.Reach, true), true, &memo)
 }
 
 // PlanItemUse finds a click on target itself that turns it into required when
@@ -199,23 +198,31 @@ func PlanItemUse(src PlacementSource, registry world.BlockRegistry, pose Placeme
 	eye := pose.Position.Add(mgl64.Vec3{0, pose.EyeHeight, 0})
 	clicked := func(cube.Face) cube.Pos { return target }
 	var memo clickMemo
-	if plan, ok := planClick(src, registry, pose, target, required, used, faces, opts, clicked, supportAim(src, eye, opts.Reach, false), false, &memo); ok || !opts.FreeAim || !memo.freeAimMayDiffer(src, faces, clicked, eye, opts.Reach) {
+	if plan, ok := planClick(src, registry, pose, target, required, used, faces, opts, clicked, supportAim(src, pose, eye, opts.Reach, false), false, &memo); ok || !opts.FreeAim || !memo.freeAimMayDiffer(src, pose, faces, clicked, eye, opts.Reach) {
 		return plan, ok
 	}
-	return planClick(src, registry, pose, target, required, used, faces, opts, clicked, supportAim(src, eye, opts.Reach, true), true, &memo)
+	return planClick(src, registry, pose, target, required, used, faces, opts, clicked, supportAim(src, pose, eye, opts.Reach, true), true, &memo)
 }
 
 // clickAim admits a face of clicked and returns how to aim at sample points
 // on it: the facing that reaches each point and the click offset it produces.
 type clickAim func(clicked cube.Pos, face cube.Face) (func(sample mgl64.Vec3) (cube.Rotation, mgl64.Vec3, bool), bool)
 
+// canClickToPlace reports whether a click on b in p's stance places beside it.
+func (p PlacementPose) canClickToPlace(b world.Block) bool {
+	if p.Sneaking {
+		return CanClickToPlaceSneaking(b)
+	}
+	return CanClickToPlace(b)
+}
+
 // supportAim aims at the model of a loaded block a click may place against.
 // A blind aim turns straight to the sample point without requiring the look to
 // reach it first through the terrain.
-func supportAim(src PlacementSource, eye mgl64.Vec3, reach float64, blind bool) clickAim {
+func supportAim(src PlacementSource, pose PlacementPose, eye mgl64.Vec3, reach float64, blind bool) clickAim {
 	return func(clicked cube.Pos, face cube.Face) (func(mgl64.Vec3) (cube.Rotation, mgl64.Vec3, bool), bool) {
 		support, loaded := src.BlockLoaded(clicked)
-		if !loaded || !CanClickToPlace(support) {
+		if !loaded || !pose.canClickToPlace(support) {
 			return nil, false
 		}
 		if !blind {
@@ -268,7 +275,7 @@ const (
 // aimed pass recorded in m did not: a clickable face in reach with a click
 // sample the aimed pass never predicted, or one whose placement read the
 // user's facing.
-func (m *clickMemo) freeAimMayDiffer(src PlacementSource, faces []cube.Face, clickedFor func(cube.Face) cube.Pos, eye mgl64.Vec3, reach float64) bool {
+func (m *clickMemo) freeAimMayDiffer(src PlacementSource, pose PlacementPose, faces []cube.Face, clickedFor func(cube.Face) cube.Pos, eye mgl64.Vec3, reach float64) bool {
 	if src == nil {
 		return false
 	}
@@ -280,7 +287,7 @@ func (m *clickMemo) freeAimMayDiffer(src PlacementSource, faces []cube.Face, cli
 		if clicked.OutOfBounds(src.Range()) || !placementWithinReach(eye, clicked.Vec3Centre(), reach) {
 			continue
 		}
-		if support, loaded := src.BlockLoaded(clicked); !loaded || !CanClickToPlace(support) {
+		if support, loaded := src.BlockLoaded(clicked); !loaded || !pose.canClickToPlace(support) {
 			continue
 		}
 		_, samples := placementClickOffsets(face)
@@ -499,7 +506,6 @@ type placementMatch struct {
 // changes validates all layers and matches every primary write against the
 // requested target and the caller's expected state.
 func (m placementMatch) changes(changes []PredictedBlockChange) bool {
-	after := &placementView{src: m.src, changes: changes, known: true}
 	matched := false
 	for _, change := range changes {
 		if change.Pos.OutOfBounds(m.src.Range()) || change.Block == nil {
@@ -518,7 +524,7 @@ func (m placementMatch) changes(changes []PredictedBlockChange) bool {
 			// Expected may cover neighbouring cells, but it cannot relax the
 			// requested target state. A wrong state fails here, before the
 			// registry check below encodes it.
-			if !world.MatchesBuiltState(m.registry, after, change.Pos, m.required, change.Block) {
+			if !world.MatchesBuiltState(m.registry, m.src, change.Pos, m.required, change.Block) {
 				return false
 			}
 			matched = true
@@ -533,12 +539,11 @@ func (m placementMatch) changes(changes []PredictedBlockChange) bool {
 			continue
 		}
 		wanted, found := m.expected(change.Pos)
-		if !found || wanted == nil || !world.MatchesBuiltState(m.registry, after, change.Pos, wanted, change.Block) {
+		if !found || wanted == nil || !world.MatchesBuiltState(m.registry, m.src, change.Pos, wanted, change.Block) {
 			return false
 		}
 	}
-	// A derived state read through unloaded terrain is not known to match.
-	return matched && after.known
+	return matched
 }
 
 // placementYawInvariant validates the requested writes at every quarter-turn.

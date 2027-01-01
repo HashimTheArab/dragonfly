@@ -22,15 +22,26 @@ func NormaliseLayerBlock(b world.Block, layer uint8) (world.Block, bool) {
 	}
 }
 
-// CanClickToPlace reports whether b can be clicked to place an adjacent block.
-// It excludes air, activatable blocks and replaceable blocks whose interaction
-// would instead place in the clicked cell.
+// CanClickToPlace reports whether a standing player can click b to place an
+// adjacent block. It excludes activatable blocks and every block
+// CanClickToPlaceSneaking excludes.
 func CanClickToPlace(b world.Block) bool {
+	if _, activatable := b.(Activatable); activatable {
+		return false
+	}
+	return CanClickToPlaceSneaking(b)
+}
+
+// CanClickToPlaceSneaking reports whether a sneaking player holding an item can
+// click b to place an adjacent block. Sneaking does not activate b, so it
+// excludes only air and replaceable blocks whose interaction would instead
+// place in the clicked cell.
+func CanClickToPlaceSneaking(b world.Block) bool {
 	if b == nil {
 		return false
 	}
 	switch b.(type) {
-	case Air, Activatable, Replaceable:
+	case Air, Replaceable:
 		return false
 	default:
 		return true

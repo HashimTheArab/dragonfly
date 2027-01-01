@@ -17,24 +17,24 @@ type Shovel struct {
 
 // UseOnBlock handles the creation of dirt path blocks from dirt or grass blocks.
 func (s Shovel) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *world.Tx, _ User, ctx *UseContext) bool {
-	if b, ok := tx.Block(pos).(shovellable); ok {
-		if res, ok := b.Shovel(); ok {
-			if face == cube.FaceDown {
-				// Dirt paths are not created when the bottom face is clicked.
-				return false
-			}
-			if tx.Block(pos.Side(cube.FaceUp)) != air() {
-				// Dirt paths can only be created if air is above the grass block.
-				return false
-			}
-			tx.SetBlock(pos, res, nil)
-			tx.PlaySound(pos.Vec3(), sound.ItemUseOn{Block: res})
-
-			ctx.DamageItem(1)
-			return true
-		}
+	res, ok := s.ChangedBlock(tx, pos, face, tx.Block(pos))
+	if !ok {
+		return false
 	}
-	return false
+	tx.SetBlock(pos, res, nil)
+	tx.PlaySound(pos.Vec3(), sound.ItemUseOn{Block: res})
+	ctx.DamageItem(1)
+	return true
+}
+
+// ChangedBlock returns the path b becomes. Paths are not created when the
+// bottom face is clicked, and only with air above the block.
+func (Shovel) ChangedBlock(src world.BlockSource, pos cube.Pos, face cube.Face, b world.Block) (world.Block, bool) {
+	s, ok := b.(shovellable)
+	if !ok || face == cube.FaceDown || src.Block(pos.Side(cube.FaceUp)) != air() {
+		return nil, false
+	}
+	return s.Shovel()
 }
 
 // shovellable represents a block that can be changed by using a shovel on it.

@@ -19,22 +19,24 @@ func (Hoe) PlannableUse() {}
 
 // UseOnBlock will turn a dirt or grass block into a farmland if the necessary properties are met.
 func (h Hoe) UseOnBlock(pos cube.Pos, face cube.Face, _ mgl64.Vec3, tx *world.Tx, _ User, ctx *UseContext) bool {
-	if b, ok := tx.Block(pos).(Tillable); ok {
-		if res, ok := b.Till(); ok {
-			if face == cube.FaceDown {
-				// Tilled land isn't created when the bottom face is clicked.
-				return false
-			}
-			if !CanTillAt(tx, pos) {
-				return false
-			}
-			tx.SetBlock(pos, res, nil)
-			tx.PlaySound(pos.Vec3(), sound.ItemUseOn{Block: res})
-			ctx.DamageItem(1)
-			return true
-		}
+	res, ok := h.ChangedBlock(tx, pos, face, tx.Block(pos))
+	if !ok {
+		return false
 	}
-	return false
+	tx.SetBlock(pos, res, nil)
+	tx.PlaySound(pos.Vec3(), sound.ItemUseOn{Block: res})
+	ctx.DamageItem(1)
+	return true
+}
+
+// ChangedBlock returns the land b becomes when it is tilled. Tilled land isn't
+// created when the bottom face is clicked.
+func (Hoe) ChangedBlock(src world.BlockSource, pos cube.Pos, face cube.Face, b world.Block) (world.Block, bool) {
+	t, ok := b.(Tillable)
+	if !ok || face == cube.FaceDown || !CanTillAt(src, pos) {
+		return nil, false
+	}
+	return t.Till()
 }
 
 // CanTillAt reports whether a block at pos in src has room to be tilled:
