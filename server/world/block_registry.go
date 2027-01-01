@@ -378,26 +378,29 @@ func repeatableState(b Block) bool {
 // addCustomBlockState appends a state of a custom block. A block of more permutation bits than the
 // client keeps repeats states, which each take a runtime ID; a state's lookup finds the last, the
 // one its network hash resolves to.
-// light holds the state's advertised emission and dampening.
-// skipKnown skips a state already registered, for a block the registry held before.
-func (br *BasicBlockRegistry) addCustomBlockState(s BlockState, light stateLight, skipKnown bool, scratch []byte) ([]byte, error) {
+// properties are those of the permutation, and light holds its advertised emission and dampening.
+func (br *BasicBlockRegistry) addCustomBlockState(space *customBlockStateSpace, permutation uint16, properties map[string]any, light stateLight, scratch []byte) []byte {
 	br.mu.Lock()
 	defer br.mu.Unlock()
 
-	if _, ok := br.blockProperties[s.Name]; !ok {
-		br.blockProperties[s.Name] = s.Properties
+	if _, ok := br.blockProperties[space.name]; !ok {
+		br.blockProperties[space.name] = properties
 	}
-	h := stateHash{name: s.Name, properties: hashProperties(s.Properties)}
-	if _, ok := br.stateRuntimeIDs[h]; ok && skipKnown {
-		return scratch, nil
+	h := stateHash{name: space.name, properties: hashProperties(properties)}
+	if _, ok := br.stateRuntimeIDs[h]; ok && space.known {
+		return scratch
 	}
 	rid := uint32(len(br.blocks))
-	b := newUnknownBlock(s)
-	b.light = light
+	b := unknownBlock{BlockState: BlockState{Name: space.name}, light: light}
+	if len(space.states) == 0 {
+		b.Properties = properties
+	} else {
+		b.space, b.permutation = space, permutation
+	}
 	br.blocks = append(br.blocks, b)
 	br.stateRuntimeIDs[h] = rid
 	if !br.finalized {
-		return scratch, nil
+		return scratch
 	}
 
 	if bits.Len64(uint64(len(br.blocks))) != br.bitSize {
@@ -409,8 +412,7 @@ func (br *BasicBlockRegistry) addCustomBlockState(s BlockState, light stateLight
 	info.setLightFilterRange(light.minimumDampening, light.dampening)
 	br.blockInfos = append(br.blockInfos, info)
 	br.ridsToNetworkhash = append(br.ridsToNetworkhash, 0)
-	scratch = br.assignNetworkHashLocked(rid, s.Name, s.Properties, scratch)
-	return scratch, nil
+	return br.assignNetworkHashLocked(rid, space.name, properties, scratch)
 }
 
 // assignNetworkHashLocked gives rid the network ID the client's hashed palette gives it, assigned
@@ -425,7 +427,7 @@ func (br *BasicBlockRegistry) assignNetworkHashLocked(rid uint32, name string, p
 			if !ok {
 				break
 			}
-			if otherName, _ := br.blocks[other].EncodeBlock(); otherName == name {
+			if BlockName(br.blocks[other]) == name {
 				break
 			}
 			if netHash > 0xfffffffc {

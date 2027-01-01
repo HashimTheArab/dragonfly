@@ -3,8 +3,11 @@ package world
 import (
 	"fmt"
 	"maps"
+	"strings"
 	"testing"
+	"unsafe"
 
+	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
 )
 
@@ -379,5 +382,227 @@ func TestAddCustomBlocks_AdvertisedLightEmission(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestAddCustomBlocksStatesFollowPermutationOrder checks that a state's properties, which are read from
+// its permutation, are the ones its runtime ID and network hash were given.
+func TestAddCustomBlocksStatesFollowPermutationOrder(t *testing.T) {
+	want := []map[string]any{
+		{"test:a": "x", "test:b": uint8(0)}, {"test:a": "y", "test:b": uint8(0)}, {"test:a": "z", "test:b": uint8(0)},
+		{"test:a": "x", "test:b": uint8(1)}, {"test:a": "y", "test:b": uint8(1)}, {"test:a": "z", "test:b": uint8(1)},
+	}
+	for name, build := range map[string]func([]protocol.BlockEntry) (BlockRegistry, error){
+		"network": NewNetworkBlockRegistry, "custom": NewCustomBlockRegistry,
+	} {
+		t.Run(name, func(t *testing.T) {
+			values := []any{"x", "y", "z"}
+			registry, err := build([]protocol.BlockEntry{{Name: "test:block", Properties: map[string]any{"properties": []any{
+				map[string]any{"name": "test:a", "enum": values},
+				map[string]any{"name": "test:b", "enum": []any{uint8(0), uint8(1)}},
+			}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The registry must not follow later changes to the definition it was built from.
+			clear(values)
+			first, ok := registry.StateToRuntimeID("test:block", want[0])
+			if !ok {
+				t.Fatal("first state has no runtime ID")
+			}
+			for i, properties := range want {
+				rid := first + uint32(i)
+				if _, got, _ := registry.RuntimeIDToState(rid); !maps.Equal(got, properties) {
+					t.Errorf("state %d = %v, want %v", i, got, properties)
+				}
+				b, _ := registry.BlockByRuntimeID(rid)
+				if got := registry.BlockRuntimeID(b); got != rid {
+					t.Errorf("BlockRuntimeID(state %d) = %d, want %d", i, got, rid)
+				}
+				wantHash, _ := networkBlockHash("test:block", properties, nil)
+				if hash, _ := registry.RuntimeIDToHash(rid); hash != wantHash {
+					t.Errorf("state %d hash = %08x, want %08x", i, hash, wantHash)
+				}
+			}
+		})
+	}
+}
+
+func TestAddCustomBlocksOwnsPaletteStrings(t *testing.T) {
+	const blockName, propertyName, value = "test:block", "test:property", "on"
+	backing := blockName + propertyName + value + strings.Repeat(" ", 1<<16)
+	name := backing[:len(blockName)]
+	property := backing[len(blockName) : len(blockName)+len(propertyName)]
+	enum := backing[len(blockName)+len(propertyName) : len(blockName)+len(propertyName)+len(value)]
+	entries := []protocol.BlockEntry{{Name: name, Properties: map[string]any{"properties": []any{
+		map[string]any{"name": property, "enum": []any{enum}},
+	}}}}
+	for builder, build := range map[string]func([]protocol.BlockEntry) (BlockRegistry, error){
+		"network": NewNetworkBlockRegistry, "custom": NewCustomBlockRegistry,
+	} {
+		t.Run(builder, func(t *testing.T) {
+			registry, err := build(entries)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rid, ok := registry.StateToRuntimeID(blockName, map[string]any{propertyName: value})
+			if !ok {
+				t.Fatal("state is not registered")
+			}
+			gotName, properties, _ := registry.RuntimeIDToState(rid)
+			if gotName != blockName || len(properties) != 1 || properties[propertyName] != value {
+				t.Fatalf("state = %q %v, want %q with %s=%s", gotName, properties, blockName, propertyName, value)
+			}
+			if unsafe.StringData(gotName) == unsafe.StringData(name) {
+				t.Error("block name retains the input's backing string")
+			}
+			for key, got := range properties {
+				if unsafe.StringData(key) == unsafe.StringData(property) {
+					t.Error("property name retains the input's backing string")
+				}
+				if unsafe.StringData(got.(string)) == unsafe.StringData(enum) {
+					t.Error("property value retains the input's backing string")
+				}
+			}
+		})
+	}
+}
+
+// TestAddCustomBlocksLimitsMemory checks that the limit follows what the states take, and that the error
+// covers the whole palette rather than the blocks up to the limit.
+func TestAddCustomBlocksLimitsMemory(t *testing.T) {
+	block := func(name string, values ...any) protocol.BlockEntry {
+		properties := make([]any, 4)
+		for i := range properties {
+			properties[i] = map[string]any{"name": fmt.Sprintf("test:%d", i), "enum": values}
+		}
+		return protocol.BlockEntry{Name: name, Properties: map[string]any{"properties": properties}}
+	}
+	long := make([]any, 8)
+	for i := range long {
+		long[i] = strings.Repeat("v", 32000) + fmt.Sprint(i)
+	}
+	small := make([]any, 16)
+	for i := range small {
+		small[i] = int32(i)
+	}
+	var many []protocol.BlockEntry
+	for i := range 12 {
+		many = append(many, block(fmt.Sprintf("test:many_%d", i), small...))
+	}
+	var single []protocol.BlockEntry
+	for i := range 1 << 17 {
+		single = append(single, block(fmt.Sprintf("test:single_%d", i), int32(0)))
+	}
+	// Each value is one state's, so the values themselves weigh as much as the states.
+	distinct := make([]any, 200)
+	for i := range distinct {
+		distinct[i] = strings.Repeat("v", 256) + fmt.Sprint(i)
+	}
+	var valued []protocol.BlockEntry
+	for i := range 1000 {
+		valued = append(valued, protocol.BlockEntry{Name: fmt.Sprintf("test:valued_%d", i), Properties: map[string]any{"properties": []any{
+			map[string]any{"name": "test:a", "enum": distinct},
+		}}})
+	}
+	// The client drops a property past 16 bits, so the registry keeps one of its values.
+	dropped := make([]any, 17)
+	for i := range dropped {
+		dropped[i] = map[string]any{"name": fmt.Sprintf("test:%d", i), "enum": []any{int32(0)}}
+	}
+	dropped[16] = map[string]any{"name": "test:16", "enum": make([]int32, 1<<16)}
+	var unused []protocol.BlockEntry
+	for i := range 200 {
+		unused = append(unused, protocol.BlockEntry{Name: fmt.Sprintf("test:unused_%d", i), Properties: map[string]any{"properties": dropped}})
+	}
+	// Three 4-bit properties and one 1-bit property leave three spare bits before
+	// the dropped string property. Each lookup key serves eight runtime IDs.
+	repeatedProperties, repeatedValues := make([]any, 5), make([]string, 16)
+	repeatedValues[0] = strings.Repeat("v", 400)
+	for i, values := range []any{small, small, small, small[:1], repeatedValues} {
+		repeatedProperties[i] = map[string]any{"name": fmt.Sprintf("test:%d", i), "enum": values}
+	}
+	var repeated []protocol.BlockEntry
+	for i := range 24 {
+		repeated = append(repeated, protocol.BlockEntry{
+			Name: fmt.Sprintf("test:repeated_%d", i), Properties: map[string]any{"properties": repeatedProperties},
+		})
+	}
+	vanilla, err := NewNetworkBlockRegistry(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, test := range map[string]struct {
+		entries []protocol.BlockEntry
+		states  int
+		want    string
+	}{
+		"fits":                  {many[:3], 196608, ""},
+		"repeated IDs":          {repeated[:6], 196608, ""},
+		"too many repeated IDs": {repeated, 0, "786432 custom states take about 234 MB, over the limit of 160 MB"},
+		"dropped values":        {unused, 200, ""},
+		"many values":           {valued, 0, "200000 custom states take about 194 MB, over the limit of 160 MB"},
+		"many blocks":           {single, 0, "131072 custom states take about 179 MB, over the limit of 160 MB"},
+		"many states":           {many, 0, "786432 custom states take about 180 MB, over the limit of 160 MB"},
+		"long values":           {[]protocol.BlockEntry{block("test:long", long...)}, 0, "4096 custom states take about 1001 MB, over the limit of 160 MB"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			registry, err := NewNetworkBlockRegistry(test.entries)
+			if test.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := registry.BlockCount() - vanilla.BlockCount(); got != test.states {
+					t.Fatalf("states = %d, want %d", got, test.states)
+				}
+				return
+			}
+			if err == nil || err.Error() != test.want {
+				t.Fatalf("error = %v, want %s", err, test.want)
+			}
+		})
+	}
+}
+
+// TestAddCustomBlocksDroppedStatesSharingAName checks that the last of two properties past bit 16 holds the
+// value of the name they share.
+func TestAddCustomBlocksDroppedStatesSharingAName(t *testing.T) {
+	properties := make([]any, 18)
+	for i := range properties {
+		properties[i] = map[string]any{"name": fmt.Sprintf("test:%d", min(i, 16)), "enum": []any{int32(i)}}
+	}
+	registry, err := NewNetworkBlockRegistry([]protocol.BlockEntry{{Name: "test:block", Properties: map[string]any{"properties": properties}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rid, _ := registry.StateToRuntimeID("test:block", nil)
+	if _, got, _ := registry.RuntimeIDToState(rid); got["test:16"] != int32(17) {
+		t.Fatalf("test:16 = %v, want 17", got["test:16"])
+	}
+}
+
+// TestAddCustomBlocksStatesKeepOrientation checks that a state without an implementation reports the
+// direction its properties give.
+func TestAddCustomBlocksStatesKeepOrientation(t *testing.T) {
+	registry, err := NewNetworkBlockRegistry([]protocol.BlockEntry{{Name: "test:block", Properties: map[string]any{"properties": []any{
+		map[string]any{"name": "minecraft:cardinal_direction", "enum": []any{"south", "west"}},
+		map[string]any{"name": "pillar_axis", "enum": []any{"y", "x"}},
+	}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, ok := registry.BlockByName("test:block", map[string]any{"minecraft:cardinal_direction": "west", "pillar_axis": "x"})
+	if !ok {
+		t.Fatal("state is not registered")
+	}
+	oriented := b.(interface {
+		Facing() (cube.Face, bool)
+		PillarAxis() (cube.Axis, bool)
+	})
+	if face, ok := oriented.Facing(); !ok || face != cube.FaceWest {
+		t.Errorf("Facing() = %v, %t, want west", face, ok)
+	}
+	if axis, ok := oriented.PillarAxis(); !ok || axis != cube.X {
+		t.Errorf("PillarAxis() = %v, %t, want x", axis, ok)
 	}
 }

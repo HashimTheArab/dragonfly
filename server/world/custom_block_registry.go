@@ -33,10 +33,17 @@ var traitLookup = map[string][]any{
 	},
 }
 
-// maxCustomBlockCost bounds the memory of one registry's custom states, about 100 MB, against a
-// hostile palette. A state costs about 3 units and each of its properties 1, at about 70 B a unit.
+// maxCustomBlockMemory bounds the bytes one registry's custom states take, against a hostile palette.
 // The client has no such cap; it only warns past 65536 permutations.
-const maxCustomBlockCost = 1_500_000
+const maxCustomBlockMemory = 160 << 20
+
+// customBlockMemory, customBlockPropertyMemory and customBlockStateMemory are about what a registry keeps for
+// one custom block, for one of its properties and for one of its states.
+const (
+	customBlockMemory         = 512
+	customBlockPropertyMemory = 144
+	customBlockStateMemory    = 208
+)
 
 // customBlockStateSpace is a custom block's states laid out in permutation bits as the client lays
 // them out: each state takes the bits of its largest value index, the first added the lowest. The
@@ -45,9 +52,8 @@ type customBlockStateSpace struct {
 	name   string
 	states []customBlockState
 	// spare is the bits below 16 that no state keeps; each value of them repeats every state.
-	spare               uint32
-	known               bool // the registry already held the block, so only its missing states are added
-	emission, dampening customBlockLight
+	spare uint32
+	known bool // the registry already held the block, so only its missing states are added
 }
 
 type customBlockState struct {
@@ -71,15 +77,58 @@ func newCustomBlockStateSpace(name string, names []string, values [][]any) (cust
 		if start < 16 && !kept {
 			space.spare = 16 - start
 		}
-		space.states = append(space.states, customBlockState{stateName, values[i], kept})
 		start += n
+		state := customBlockState{stateName, values[i], kept}
+		if !kept {
+			// The registry must not hold the values that no permutation takes.
+			state.values = []any{values[i][0]}
+		}
+		// The last of several states past the low 16 bits that share a name replaces the others.
+		if j := slices.IndexFunc(space.states, func(s customBlockState) bool { return s.name == stateName && !s.kept }); j >= 0 {
+			space.states[j] = state
+			continue
+		}
+		space.states = append(space.states, state)
 	}
 	return space, nil
 }
 
-// cost returns the memory units the block's permutations take in a registry.
-func (s customBlockStateSpace) cost() int {
-	return s.count() * (3 + len(s.states))
+// memory returns about how many bytes the block and its permutations take in a registry.
+func (s customBlockStateSpace) memory() int64 {
+	var hashSize int64
+	shared := int64(customBlockMemory + len(s.name))
+	for _, state := range s.states {
+		shared += int64(customBlockPropertyMemory + len(state.name) + 16*len(state.values))
+		largest := 4
+		for _, value := range state.values {
+			if v, ok := value.(string); ok {
+				largest = max(largest, len(v))
+				shared += int64(16 + len(v))
+			}
+		}
+		// hashProperties joins the values into one string, whose buffer may be twice as long.
+		hashSize += 2 * int64(largest)
+	}
+	count := int64(s.count())
+	// Spare bits add runtime IDs, but their repeated properties share a lookup key.
+	lookupKeys := count >> s.spare
+	return shared + count*customBlockStateMemory + lookupKeys*hashSize
+}
+
+// ownPaletteData copies the data retained by the registry. Copy strings as well as enum slots,
+// since a short substring from a Go caller can otherwise retain an arbitrarily large allocation.
+func (s *customBlockStateSpace) ownPaletteData() {
+	s.name = strings.Clone(s.name)
+	for i := range s.states {
+		state := &s.states[i]
+		state.name = strings.Clone(state.name)
+		state.values = slices.Clone(state.values)
+		for j, value := range state.values {
+			if text, ok := value.(string); ok {
+				state.values[j] = strings.Clone(text)
+			}
+		}
+	}
 }
 
 // count returns how many permutations the client gives the block.
@@ -93,40 +142,22 @@ func (s customBlockStateSpace) count() int {
 	return count
 }
 
-// forEach yields the block's permutations in the client's order, by permutation index.
-func (s customBlockStateSpace) forEach(yield func(map[string]any) error) error {
+// properties returns the properties of the state at a permutation index: the first state varies fastest.
+func (s customBlockStateSpace) properties(permutation uint16) map[string]any {
 	properties := make(map[string]any, len(s.states))
-	var kept []customBlockState
+	index := int(permutation)
 	for _, state := range s.states {
+		value := state.values[0]
 		if state.kept {
-			kept = append(kept, state)
-		} else {
-			properties[state.name] = state.values[0]
+			value = state.values[index%len(state.values)]
+			index /= len(state.values)
+		}
+		// The first of two states sharing a name holds the value.
+		if _, ok := properties[state.name]; !ok {
+			properties[state.name] = value
 		}
 	}
-	var visit func(int) error
-	visit = func(index int) error {
-		if index < 0 {
-			state := make(map[string]any, len(properties))
-			for name, value := range properties {
-				state[name] = value
-			}
-			return yield(state)
-		}
-		for _, value := range kept[index].values {
-			properties[kept[index].name] = value
-			if err := visit(index - 1); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	for range 1 << s.spare {
-		if err := visit(len(kept) - 1); err != nil {
-			return err
-		}
-	}
-	return nil
+	return properties
 }
 
 // NewCustomBlockRegistry returns an independent registry with default block runtime IDs preserved and custom block
@@ -146,9 +177,14 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 	if !ok {
 		return fmt.Errorf("unsupported block registry type %T", registry)
 	}
-	spaces := make([]customBlockStateSpace, 0, len(entries))
+	// The states keep their space, but only need the light rules while they are added.
+	type customBlock struct {
+		space               *customBlockStateSpace
+		emission, dampening customBlockLight
+	}
+	var blocks []customBlock
 	seen := make(map[string]struct{}, len(entries))
-	states, cost := 0, 0
+	states, memory := int64(0), int64(0)
 	lightBudget := maxCustomLightExpressionCost
 	for _, entry := range entries {
 		if namespace, _, _ := strings.Cut(entry.Name, ":"); namespace == "minecraft" {
@@ -167,29 +203,32 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 		if err != nil {
 			return fmt.Errorf("custom block %s: %w", entry.Name, err)
 		}
-		states += space.count()
-		cost += space.cost()
-		if cost > maxCustomBlockCost {
-			return fmt.Errorf("custom block %s: %d custom states cost %d units, over the limit of %d", entry.Name, states, cost, maxCustomBlockCost)
+		states += int64(space.count())
+		memory += space.memory()
+		if memory > maxCustomBlockMemory {
+			// Only the totals are still of use, for the error.
+			continue
 		}
 		space.known = basicRegistry.hasBlock(entry.Name)
-		space.emission = readCustomBlockLight(entry.Properties, "minecraft:light_emission", "emission", 0, space.count(), &lightBudget)
-		space.dampening = readCustomBlockLight(entry.Properties, "minecraft:light_dampening", "lightLevel", 15, space.count(), &lightBudget)
-		spaces = append(spaces, space)
+		emission := readCustomBlockLight(entry.Properties, "minecraft:light_emission", "emission", 0, space.count(), &lightBudget)
+		dampening := readCustomBlockLight(entry.Properties, "minecraft:light_dampening", "lightLevel", 15, space.count(), &lightBudget)
+		blocks = append(blocks, customBlock{&space, emission, dampening})
+	}
+
+	if memory > maxCustomBlockMemory {
+		return fmt.Errorf("%d custom states take about %d MB, over the limit of %d MB", states, memory>>20, maxCustomBlockMemory>>20)
 	}
 
 	scratch := make([]byte, 0, 0xff)
-	for _, space := range spaces {
-		err := space.forEach(func(properties map[string]any) error {
-			var stateErr error
-			minEmission, maxEmission := space.emission.bounds(properties)
-			minDampening, maxDampening := space.dampening.bounds(properties)
+	for _, block := range blocks {
+		space := block.space
+		space.ownPaletteData()
+		for permutation := range space.count() {
+			properties := space.properties(uint16(permutation))
+			minEmission, maxEmission := block.emission.bounds(properties)
+			minDampening, maxDampening := block.dampening.bounds(properties)
 			light := stateLight{emission: maxEmission, dampening: maxDampening, minimumDampening: minDampening, known: true, uncertain: minEmission != maxEmission}
-			scratch, stateErr = basicRegistry.addCustomBlockState(BlockState{Name: space.name, Properties: properties}, light, space.known, scratch)
-			return stateErr
-		})
-		if err != nil {
-			return err
+			scratch = basicRegistry.addCustomBlockState(space, uint16(permutation), properties, light, scratch)
 		}
 	}
 	return nil
@@ -302,9 +341,9 @@ func customBlockPropertySpace(entry protocol.BlockEntry) ([]string, [][]any, err
 	return append(traitNames, propertyNames...), append(traitValues, propertyValues...), nil
 }
 
-// customBlockEnumValues coerces a property enum to []any. NBT decoders produce typed
-// slices for homogeneous lists (Geyser encodes boolean enums as []uint8), so scalar
-// slice types are widened element-wise; the element values keep their original type.
+// customBlockEnumValues reads a property enum as a []any. NBT decoders produce typed slices for
+// homogeneous lists (Geyser encodes boolean enums as []uint8), so scalar slice types are widened
+// element-wise; the element values keep their original type.
 func customBlockEnumValues(value any) ([]any, bool) {
 	switch value := value.(type) {
 	case []any:
