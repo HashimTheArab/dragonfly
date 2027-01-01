@@ -5,6 +5,7 @@ import (
 	"maps"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/df-mc/dragonfly/server/block/cube"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -421,6 +422,46 @@ func TestAddCustomBlocksStatesFollowPermutationOrder(t *testing.T) {
 				wantHash, _ := networkBlockHash("test:block", properties, nil)
 				if hash, _ := registry.RuntimeIDToHash(rid); hash != wantHash {
 					t.Errorf("state %d hash = %08x, want %08x", i, hash, wantHash)
+				}
+			}
+		})
+	}
+}
+
+func TestAddCustomBlocksOwnsPaletteStrings(t *testing.T) {
+	const blockName, propertyName, value = "test:block", "test:property", "on"
+	backing := blockName + propertyName + value + strings.Repeat(" ", 1<<16)
+	name := backing[:len(blockName)]
+	property := backing[len(blockName) : len(blockName)+len(propertyName)]
+	enum := backing[len(blockName)+len(propertyName) : len(blockName)+len(propertyName)+len(value)]
+	entries := []protocol.BlockEntry{{Name: name, Properties: map[string]any{"properties": []any{
+		map[string]any{"name": property, "enum": []any{enum}},
+	}}}}
+	for builder, build := range map[string]func([]protocol.BlockEntry) (BlockRegistry, error){
+		"network": NewNetworkBlockRegistry, "custom": NewCustomBlockRegistry,
+	} {
+		t.Run(builder, func(t *testing.T) {
+			registry, err := build(entries)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rid, ok := registry.StateToRuntimeID(blockName, map[string]any{propertyName: value})
+			if !ok {
+				t.Fatal("state is not registered")
+			}
+			gotName, properties, _ := registry.RuntimeIDToState(rid)
+			if gotName != blockName || len(properties) != 1 || properties[propertyName] != value {
+				t.Fatalf("state = %q %v, want %q with %s=%s", gotName, properties, blockName, propertyName, value)
+			}
+			if unsafe.StringData(gotName) == unsafe.StringData(name) {
+				t.Error("block name retains the input's backing string")
+			}
+			for key, got := range properties {
+				if unsafe.StringData(key) == unsafe.StringData(property) {
+					t.Error("property name retains the input's backing string")
+				}
+				if unsafe.StringData(got.(string)) == unsafe.StringData(enum) {
+					t.Error("property value retains the input's backing string")
 				}
 			}
 		})

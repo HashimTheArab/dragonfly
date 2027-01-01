@@ -111,6 +111,22 @@ func (s customBlockStateSpace) memory() int64 {
 	return shared + int64(s.count())*size
 }
 
+// ownPaletteData copies the data retained by the registry. Copy strings as well as enum slots,
+// since a short substring from a Go caller can otherwise retain an arbitrarily large allocation.
+func (s *customBlockStateSpace) ownPaletteData() {
+	s.name = strings.Clone(s.name)
+	for i := range s.states {
+		state := &s.states[i]
+		state.name = strings.Clone(state.name)
+		state.values = slices.Clone(state.values)
+		for j, value := range state.values {
+			if text, ok := value.(string); ok {
+				state.values[j] = strings.Clone(text)
+			}
+		}
+	}
+}
+
 // count returns how many permutations the client gives the block.
 func (s customBlockStateSpace) count() int {
 	count := 1 << s.spare
@@ -202,6 +218,7 @@ func AddCustomBlocks(registry BlockRegistry, entries []protocol.BlockEntry) erro
 	scratch := make([]byte, 0, 0xff)
 	for _, block := range blocks {
 		space := block.space
+		space.ownPaletteData()
 		for permutation := range space.count() {
 			properties := space.properties(uint16(permutation))
 			minEmission, maxEmission := block.emission.bounds(properties)
@@ -320,13 +337,13 @@ func customBlockPropertySpace(entry protocol.BlockEntry) ([]string, [][]any, err
 	return append(traitNames, propertyNames...), append(traitValues, propertyValues...), nil
 }
 
-// customBlockEnumValues copies a property enum to a []any, which the registry keeps. NBT decoders produce typed
-// slices for homogeneous lists (Geyser encodes boolean enums as []uint8), so scalar
-// slice types are widened element-wise; the element values keep their original type.
+// customBlockEnumValues reads a property enum as a []any. NBT decoders produce typed slices for
+// homogeneous lists (Geyser encodes boolean enums as []uint8), so scalar slice types are widened
+// element-wise; the element values keep their original type.
 func customBlockEnumValues(value any) ([]any, bool) {
 	switch value := value.(type) {
 	case []any:
-		return slices.Clone(value), true
+		return value, true
 	case []uint8:
 		return anySlice(value), true
 	case []int32:
